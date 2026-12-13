@@ -6,8 +6,8 @@ import { ExampleGallery } from '../components/example-gallery'
 import { Analytics } from "@vercel/analytics/react"
 import '../styles.css'
 
-const title = 'Devjar — Live Playground & Static Site Export'
-const description = 'Live React playgrounds and zero-config static site export.'
+const title = 'Devjar — Run React from a single file'
+const description = 'Run React from a single file, export standalone HTML or static sites, and embed live previews.'
 
 export default function Page() {
   return (

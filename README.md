@@ -4,10 +4,28 @@
 
 # devjar
 
-Make an idea real. Change it live.
+Run React from a single file. Share it as HTML.
 
-Embed editable React previews in your app, or build a static website with a
-zero-config CLI.
+Save a component as `chart.tsx` and run these commands with Node.js 22+.
+You can start without a project, a config file, or a local React install.
+
+```tsx
+// chart.tsx
+import { useState } from 'react'
+
+export default function Chart() {
+  const [value, setValue] = useState(1)
+  return <button onClick={() => setValue(value + 1)}>Votes {value}</button>
+}
+```
+
+```sh
+npx devjar chart.tsx           # Preview with live updates
+npx devjar build chart.tsx     # Write chart.html next to chart.tsx
+```
+
+Open `chart.html` directly in a modern browser. For multiple pages, use the
+[CLI](#cli). To add an editable preview to your app, use [DevJar](#live-code-apis).
 
 Documentation: [devjar.vercel.app/docs](https://devjar.vercel.app/docs).
 Agent reference: [llms.txt](./site/public/llms.txt).

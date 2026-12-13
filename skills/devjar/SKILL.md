@@ -56,7 +56,13 @@ reference for the CLI, file routing, and embedded preview API.
   `html, body, #__jar { height: 100%; }`.
 - Never put secrets in project files or browser code.
 
-## Single-file preview
+## Single-file preview and export
+
+- Run `npx devjar build chart.tsx` or `npx devjar build notes.md` to write
+  HTML beside the input. Use `-o reports/chart.html` for another destination.
+  Import assets directly. Literal URLs and runtime requests remain external.
+- Use `devjar build --offline` after warming the dependency cache, or
+  `devjar build --refresh` to fetch fresh dependencies.
 
 - To preview an HTML file you wrote, run `npx devjar report.html`. For a folder
   of HTML output, run `npx devjar ./output`; without `index.html` it lists the

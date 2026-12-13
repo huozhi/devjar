@@ -1,6 +1,6 @@
 # Devjar
 
-> Live React playgrounds and zero-config static site export. Use the DevJar component for embedded previews, or the CLI to develop and publish Markdown or React pages.
+> Run React from a single file, export standalone HTML or static sites, and embed live previews. Use the DevJar component for embedded previews, or the CLI to develop and publish Markdown or React pages.
 
 ## References
 
@@ -17,6 +17,8 @@
 
 ## Choose an entry point
 
+- Export one React component or Markdown file with npx devjar build chart.tsx or npx devjar build notes.md. The .html file is written next to the input. Use -o reports/chart.html to choose another path. Import assets directly. Literal URLs and runtime requests remain external.
+- Build dependencies are cached for 24 hours. Use --refresh to fetch again or --offline to require cached dependencies. These flags apply to build only.
 - Embed editable code in an app or documentation: install devjar, import DevJar, and pass files as strings.
 - Advanced API for owning an iframe: import useDevJar and use its ref, load(files), and error.
 - Build a content site: create pages/index.md and run npx devjar dev. Markdown pages need no React runtime.
