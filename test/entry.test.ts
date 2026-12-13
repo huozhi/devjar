@@ -1,7 +1,8 @@
 import { expect, test } from 'bun:test'
-import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { testCdnModule } from '../scripts/test-cdn'
 import { pageEntry } from '../src/cli/entry'
 import { startDevServer } from '../src/cli/index'
 
@@ -62,14 +63,59 @@ test('serves one React or Markdown file at / without pages/', async () => {
   }
 })
 
-test('build and start point single files to devjar dev', () => {
-  const bin = join(import.meta.dir, '../src/bin/devjar.ts')
-  for (const command of ['build', 'start']) {
-    const result = Bun.spawnSync([process.execPath, bin, command, 'chart.tsx'])
-    expect(result.exitCode).toBe(1)
-    expect(result.stderr.toString()).toContain(`${command} needs a project with pages/. Preview a single file with: devjar chart.tsx`)
+test('builds standalone files and reuses cached dependencies across CLI processes', async () => {
+  const root = await fixture({
+    'package.json': '{"dependencies":{"tailwindcss":"4.1.0"}}',
+    'widgets/chart.tsx': "import label from '../label.json'; export default function Chart() { return <h1>{label}</h1> }",
+    'label.json': '"Revenue"',
+    'notes.md': '# Notes\n\n![Plot](plot.svg)',
+    'plot.svg': '<svg/>',
+    'dist/keep': 'untouched',
+  })
+  let requests = 0
+  const cdn = Bun.serve({
+    hostname: '127.0.0.1', port: 0,
+    fetch(request) {
+      requests++
+      const path = new URL(request.url).pathname
+      return new Response(testCdnModule(path), { headers: { 'Content-Type': path.endsWith('.css') ? 'text/css' : 'text/javascript' } })
+    },
+  })
+  async function run(...args: string[]) {
+    const child = Bun.spawn([process.execPath, join(import.meta.dir, '../src/bin/devjar.ts'), ...args, ...(args[0] === 'build' ? ['--cdn', cdn.url.origin] : [])], {
+      cwd: root, env: { ...process.env, XDG_CACHE_HOME: join(root, 'cache') }, stderr: 'pipe',
+    })
+    const error = await new Response(child.stderr).text()
+    return (await child.exited) === 0 ? '' : error
   }
-})
+  try {
+    expect(await run('start', 'widgets/chart.tsx')).toContain('start needs a project')
+    expect(await run('build', 'notes.md', '-o', 'notes.md')).toContain('.html')
+    expect(await run('build', 'notes.md')).toBe('')
+    const notes = await readFile(join(root, 'notes.html'), 'utf8')
+    expect(notes).toContain('data:image/svg+xml;base64,')
+    expect(notes).not.toContain('/_jar/')
+    expect(await run('build', 'widgets/chart.tsx', '--offline')).toContain('Missing cached dependency')
+    expect(requests).toBe(0)
+    expect(await run('build', 'widgets/chart.tsx')).toBe('')
+    const initial = requests
+    expect(initial).toBeGreaterThan(0)
+    const html = await readFile(join(root, 'widgets/chart.html'), 'utf8')
+    expect(html).toContain('<h1>Revenue</h1>')
+    expect(html).toContain('data:text/css')
+    expect(await run('build', 'widgets/chart.tsx', '-o', 'reports/custom.html')).toBe('')
+    expect(await readFile(join(root, 'reports/custom.html'), 'utf8')).toEqual(html)
+    expect(requests).toBe(initial)
+    expect(await run('build', 'widgets/chart.tsx', '--refresh')).toBe('')
+    expect(requests).toBeGreaterThan(initial)
+    cdn.stop(true)
+    expect(await run('build', 'widgets/chart.tsx', '--offline')).toBe('')
+    expect(await readFile(join(root, 'dist/keep'), 'utf8')).toBe('untouched')
+  } finally {
+    cdn.stop(true)
+    await rm(root, { recursive: true, force: true })
+  }
+}, 15000)
 
 test('a single file watches only the folders it loads', async () => {
   const root = await fixture({
