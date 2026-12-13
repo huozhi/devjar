@@ -37,10 +37,12 @@ export function createEsmShResolver(
       throw new Error(`CDN dependencies cannot use ${name}@${version}`)
     }
     const subpath = specifier.slice(name.length)
-    const externalizeReact = host === CDN_HOST && name !== 'react'
+    // Packages import React and ReactDOM from the page, not their own copies: esm.sh would otherwise pick a
+    // ReactDOM version for each package (the newest its range allows) instead of the project's pin.
+    const externals = host !== CDN_HOST || name === 'react' ? [] : name === 'react-dom' ? ['react'] : ['react', 'react-dom']
     const parameters = [
       ...(development ? ['dev'] : []),
-      ...(externalizeReact ? ['external=react'] : []),
+      ...(externals.length ? [`external=${externals.join(',')}`] : []),
     ]
     const query = parameters.length ? `?${parameters.join('&')}` : ''
     const packagePath = version ? `${name}@${encodeURIComponent(version)}${subpath}` : specifier
