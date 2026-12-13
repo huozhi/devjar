@@ -4,11 +4,8 @@ import { fileURLToPath } from 'node:url'
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')
 const entry = join(root, 'src/cli/client.tsx')
-const inputs = [
-  entry,
-  join(root, 'src/cli/hmr.ts'),
-  join(root, 'src/cli/protocol.ts'),
-]
+// Watch directories, not files: git replaces files on checkout, which ends a file watch.
+const sources = [join(root, 'src/cli'), join(root, 'src/shared')]
 
 async function buildClient() {
   const result = await Bun.build({
@@ -35,17 +32,34 @@ await buildClient()
 
 if (process.argv.includes('--watch')) {
   let building = false
-  for (const input of inputs) {
-    watch(input, async () => {
-      if (building) return
-      building = true
-      try {
-        await buildClient()
-      } catch (error) {
-        console.error(error)
-      } finally {
-        building = false
+  let pending = false
+  let timer: ReturnType<typeof setTimeout> | undefined
+
+  async function rebuild() {
+    if (building) {
+      pending = true
+      return
+    }
+    building = true
+    try {
+      await buildClient()
+    } catch (error) {
+      console.error(error)
+    } finally {
+      building = false
+      if (pending) {
+        pending = false
+        rebuild()
       }
+    }
+  }
+
+  for (const source of sources) {
+    watch(source, { recursive: true }, (_event, file) => {
+      if (!file || !/\.tsx?$/.test(file)) return
+      // Wait for a branch switch or save to finish writing every file.
+      clearTimeout(timer)
+      timer = setTimeout(rebuild, 100)
     })
   }
 }
