@@ -5,9 +5,10 @@ import { SiteNav } from './site-nav'
 import { MiniPlayground } from './mini-playground'
 
 const tabs = [
+  { id: 'preview', label: 'Preview', text: 'npx devjar chart.tsx' },
+  { id: 'export', label: 'Export HTML', text: 'npx devjar build chart.tsx' },
+  { id: 'install', label: 'Embed', text: 'npm install devjar' },
   { id: 'prompt', label: 'Prompt', text: 'Build a website with Devjar. Follow https://devjar.vercel.app/llms.txt' },
-  { id: 'install', label: 'Install', text: 'npm install devjar' },
-  { id: 'cli', label: 'CLI', text: 'npx devjar dev\nnpx devjar chart.tsx\nnpx devjar build' },
 ]
 
 export function Banner() {
@@ -41,8 +42,8 @@ export function Banner() {
     <section className="intro-section">
       <SiteNav active={undefined} />
       <h1>devjar</h1>
-      <p className="intro-copy">Live Playground &amp; Static Site Builder</p>
-      <p className="intro-agents">Designed for agents. Zero config. No npm install. CDN powered.</p>
+      <p className="intro-copy">Run React from a single file. Share it as HTML.</p>
+      <p className="intro-agents">Preview a component, build a site, or embed a playground. No project setup required.</p>
       <div className="intro-command">
         <div className="intro-command-tabs" role="tablist" aria-label="Get started">
           {tabs.map((tab, index) => <button key={tab.id} ref={node => { buttons.current[index] = node }}

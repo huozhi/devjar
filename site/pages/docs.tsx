@@ -199,14 +199,20 @@ npx devjar start`}</Code>
             </div>
 
             <div id="single-file" className="section docs-anchor">
-              <h3>Preview a single file<HeadingLink hash="single-file" /></h3>
+              <h3>Preview or export a single file<HeadingLink hash="single-file" /></h3>
               <p>Open one file without creating <code>pages/</code>, such as a report an agent just wrote.</p>
               <div className="code-block" aria-label="Single-file preview commands">
                 <Code theme={taffy.light} lang="bash" controls={false} fontSize={13}>{`npx devjar report.html   # HTML file and its folder, as-is
 npx devjar ./output      # folder of HTML files
 npx devjar chart.tsx     # React component at /
-npx devjar notes.md      # Markdown page at /`}</Code>
+npx devjar notes.md      # Markdown page at /
+npx devjar build notes.md
+npx devjar build chart.tsx -o reports/chart.html`}</Code>
               </div>
+              <p>
+                Build a React or Markdown file to write HTML beside the source. Use <code>-o</code> for a different path.
+                Imports are embedded. Literal URLs and runtime requests still need their original resources.
+              </p>
               <p>
                 HTML is served without a build step, and files next to it keep their relative URLs.
                 A folder without <code>index.html</code> lists its HTML files, newest first.
@@ -458,6 +464,9 @@ npx devjar start`}</Code>
                   <tbody>
                     <tr><td><code>--host &lt;host&gt;</code></td><td>dev, start</td><td><code>localhost</code>; use <code>0.0.0.0</code> for network access.</td></tr>
                     <tr><td><code>--port &lt;port&gt;</code>, <code>-p</code></td><td>dev, start</td><td><code>3000</code>; port to listen on. Without it, a busy port moves to the next free one.</td></tr>
+                    <tr><td><code>-o &lt;file.html&gt;</code></td><td>build file</td><td>Write HTML at this path, relative to the working directory.</td></tr>
+                    <tr><td><code>--offline</code></td><td>build</td><td>Require cached CDN dependencies, including expired entries.</td></tr>
+                    <tr><td><code>--refresh</code></td><td>build</td><td>Fetch fresh dependencies. Builds normally reuse cached responses for 24 hours.</td></tr>
                     <tr><td><code>--cdn &lt;url&gt;</code></td><td>dev, build</td><td><code>https://esm.sh</code>; ESM module CDN.</td></tr>
                     <tr><td><code>--exclude &lt;path&gt;</code></td><td>build</td><td>Leave a page or folder out. Repeatable.</td></tr>
                     <tr><td><code>--math</code></td><td>dev, build</td><td>Render LaTeX math in Markdown pages.</td></tr>
