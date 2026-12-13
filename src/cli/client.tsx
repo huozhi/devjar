@@ -94,15 +94,38 @@ function routeFromPathname(pathname: string) {
   return normalizeRoute(pathname)
 }
 
+function checkRouteManifest(data: { version?: unknown, base?: unknown }) {
+  if (data.version !== 4) throw new Error(`Unsupported Devjar route manifest: ${data.version}`)
+  if (data.base !== base) throw new Error(`Unexpected Devjar base path: ${data.base}`)
+  return data as RouteManifest
+}
+
 async function getRouteManifest(revision: number) {
+  // A built page carries the routes of the build that rendered it. Fetching them instead could return a newer
+  // deployment's routes, whose modules use their own copy of React
+  const embedded = revision ? null : document.getElementById('__jarRoutes')
+  if (embedded) return checkRouteManifest(JSON.parse(embedded.textContent || '{}'))
   const url = new URL(withBase('/_jar/routes.json'), location.origin)
   if (revision) url.searchParams.set('v', String(revision))
   const response = await fetch(url)
   const data = await response.json()
   if (!response.ok) throw new Error(data.error || 'Unable to load routes')
-  if (data.version !== 4) throw new Error(`Unsupported Devjar route manifest: ${data.version}`)
-  if (data.base !== base) throw new Error(`Unexpected Devjar base path: ${data.base}`)
-  return data as RouteManifest
+  return checkRouteManifest(data)
+}
+
+// A page left open across a deployment may find its build's modules gone. Loading the page again gets the new build;
+// once per page, so a build that's actually broken shows its error instead of reloading forever
+function reloadStaleBuild(url: string) {
+  if (!routeManifest || routeManifest.liveReload) return false
+  const key = `devjar:reloaded:${url}`
+  try {
+    if (sessionStorage.getItem(key)) return false
+    sessionStorage.setItem(key, '1')
+  } catch {
+    return false
+  }
+  location.assign(url)
+  return true
 }
 
 function getRouteEntry(route: string) {
@@ -270,7 +293,7 @@ function navigate(event: MouseEvent) {
     return
   }
   history.pushState(null, '', pathname + route.url.search + route.url.hash)
-  void load(route.route).catch(() => {})
+  void load(route.route).catch(() => reloadStaleBuild(location.href))
 }
 
 function preloadNavigation(event: Event) {
@@ -306,6 +329,9 @@ async function start() {
   })
 
   await load(routeFromPathname(location.pathname))
+  try {
+    sessionStorage.removeItem(`devjar:reloaded:${location.href}`)
+  } catch {}
   restoreScroll()
   if (hotUpdater) {
     const events = new EventSource(withBase('/_jar/events'))
@@ -316,4 +342,6 @@ async function start() {
   }
 }
 
-void start().catch(showError)
+void start().catch(error => {
+  if (!reloadStaleBuild(location.href)) showError(error)
+})

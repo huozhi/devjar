@@ -485,7 +485,9 @@ npx devjar start --out-dir output
 
 Builds include prerendered HTML, CSS, public files, hashed assets, and vendored
 dependencies. Only sites importing `devjar` include its runtime and compiler.
-Custom output directories must stay inside the project.
+Custom output directories must stay inside the project. Each page loads only
+modules from the build that rendered it; a page left open across a deployment
+reloads once instead of mixing two builds.
 
 On Vercel, `devjar build` also emits `.vercel/output` with immutable caching
 for content-hashed assets. Use the Other framework preset and run
