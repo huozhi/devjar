@@ -7,8 +7,7 @@ import { CDN_HOST, createEsmShResolver, normalizeCdnHost } from '../shared/cdn'
 import {
   builtAssetUrl,
   builtModuleUrl,
-  collectProjectFiles,
-  collectPackageImports,
+  collectProjectGraph,
   compileProjectModule,
   devAssetUrl,
   DevModuleGraph,
@@ -17,7 +16,6 @@ import {
   minifyModule,
   staticAssetExtensions,
   staticAssetName,
-  usesDevjarRuntime,
 } from './modules'
 import type { HmrChange, RouteManifest } from './protocol'
 import { discover, isInside, manifest as createManifest, routeFromCliPage, routeSignature, singlePage } from './routes'
@@ -963,6 +961,7 @@ async function buildWithPackages(options: BuildOptions, localPackages: LocalPack
   const dependencies = packageDependencies(packageJson)
   const runtime = await runtimeRoot()
   const cdn = resolveCdn(options.cdn)
+  const assetUrl = (path: string, contents: Buffer) => builtAssetUrl(path, contents, base)
   const discovered = await discover(root, options.exclude, specifier => localPackages.resolve(specifier, 'server', root))
   warnIgnoredHtml(await findIgnoredHtml(root))
   const metadataFiles = await discoverMetadataFiles(root)
@@ -972,17 +971,10 @@ async function buildWithPackages(options: BuildOptions, localPackages: LocalPack
   for (const [route, page] of discovered.routes) {
     if (page.endsWith('.md')) markdownPages.set(route, await renderMarkdown({
       root, page, routes: discovered.routes, base, theme, liveReload: false, math: options.math || false,
-      assetUrl: (path, contents) => builtAssetUrl(path, contents, base),
+      assetUrl,
     }))
   }
-  const projectPaths = new Set<string>()
-  const routeFiles = new Map<string, Set<string>>()
-  for (const [route, page] of reactRoutes) {
-    const files = await collectProjectFiles(root, page)
-    routeFiles.set(route, files)
-    for (const projectPath of files) projectPaths.add(projectPath)
-  }
-  const devjarRuntime = await usesDevjarRuntime(root, projectPaths)
+  const { projectPaths, routeFiles, packages: packageImports, devjarRuntime } = await collectProjectGraph(root, reactRoutes)
   const devjarDependencies = devjarRuntime
     ? await readDevjarDependencies(runtime)
     : {}
@@ -991,7 +983,6 @@ async function buildWithPackages(options: BuildOptions, localPackages: LocalPack
     ...dependencies,
     ...devjarDependencies,
   }, cdn, false)
-  const packageImports = await collectPackageImports(root, projectPaths)
   const htmlImports = reactRoutes.size ? ['react', 'react-dom', 'react/jsx-runtime', 'react-dom/client'] : []
   const tailwindBuildUrls = reactRoutes.size ? getTailwindBuildUrls(dependencies, cdn) : undefined
   const sourceUrls = new Set([
@@ -1030,7 +1021,7 @@ async function buildWithPackages(options: BuildOptions, localPackages: LocalPack
         dependencies,
         devjarDependencies,
         cdn,
-        base,
+        projectPaths, routeFiles, assetUrl,
         runtimeModulePath: join(runtime, 'index.js'),
         resolveModule: specifier => localPackages.resolve(specifier, 'server', root),
       })
@@ -1125,7 +1116,7 @@ async function buildWithPackages(options: BuildOptions, localPackages: LocalPack
       projectPath,
       resolveModule: resolveBuiltModule,
       moduleUrl: projectPath => builtModuleUrl(projectPath, base),
-      assetUrl: (projectPath, contents) => builtAssetUrl(projectPath, contents, base),
+      assetUrl,
       runtimeModuleUrl: runtimeUrl,
       development: false,
       refresh: false,

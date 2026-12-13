@@ -1,3 +1,5 @@
+import { createModuleGraph } from '../shared/modules'
+
 export interface RefreshRuntime {
   injectIntoGlobalHook(target: typeof globalThis): void
   performReactRefresh(): unknown
@@ -17,7 +19,8 @@ export interface ModuleNamespace {
   [exportName: string]: unknown
 }
 
-async function createModule(
+export async function loadModule(
+  createGraph: typeof createModuleGraph,
   files: Record<string, string>,
   { resolveModule, dependencies, runtime, entry }: {
     resolveModule: (specifier: string) => string
@@ -77,28 +80,10 @@ export default sheet;`
     if (!(fileName in files)) changedModules.add(fileName)
   }
 
-  const importers: Record<string, string[]> = {}
-  for (const [importer, importedModules] of Object.entries(dependencies)) {
-    for (const imported of importedModules) {
-      ;(importers[imported] ||= []).push(importer)
-    }
-  }
-
-  const invalidated = new Set(changedModules)
-  const queue = [...changedModules]
-  while (queue.length) {
-    const changed = queue.shift()!
-    for (const importer of importers[changed] || []) {
-      if (invalidated.has(importer)) continue
-      invalidated.add(importer)
-      queue.push(importer)
-    }
-  }
-
-  const moduleKeys = new Set(Object.keys(files))
-  for (const importedModules of Object.values(dependencies)) {
-    for (const moduleKey of importedModules) moduleKeys.add(moduleKey)
-  }
+  const graph = createGraph()
+  for (const [key, imports] of Object.entries(dependencies)) graph.update(key, imports)
+  const invalidated = graph.affected(changedModules, () => false)
+  const moduleKeys = new Set([...Object.keys(files), ...graph.importers.keys()])
 
   const moduleSources: Record<string, string> = {}
   for (const moduleKey of moduleKeys) {
@@ -122,7 +107,7 @@ export default sheet;`
 
     buildingUrls.add(moduleKey)
     const specifiers: Record<string, string> = {}
-    for (const imported of dependencies[moduleKey] || []) {
+    for (const imported of graph.dependencies.get(moduleKey) || []) {
       specifiers[imported] = buildModuleUrl(imported)
     }
 
@@ -163,4 +148,4 @@ export default sheet;`
   return { module, changed: changedModules.size > 0 }
 }
 
-export { createModule }
+export const createModule = loadModule.bind(null, createModuleGraph)

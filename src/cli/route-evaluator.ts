@@ -4,7 +4,7 @@ import { join, relative, sep } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { init, parse } from 'es-module-lexer/minimal'
 import { transformSync } from 'oxc-transform'
-import { collectProjectFiles, compileProjectModule, moduleAssetName } from './modules'
+import { collectProjectGraph, compileProjectModule, moduleAssetName } from './modules'
 import { runNode } from './node-runner'
 import type { RouteCall, RouteInput } from './runners/route-runner'
 import { getTransformErrorMessage, getTransformOptions } from './transform'
@@ -30,10 +30,7 @@ export async function createRouteEvaluator(root: string, pages: string[], resolv
   try {
     let runtimeModuleUrl = new URL('./index.js', import.meta.url)
     try { await access(runtimeModuleUrl) } catch { runtimeModuleUrl = new URL('../../dist/index.js', import.meta.url) }
-    const files = new Set<string>()
-    for (const page of pages) {
-      for (const file of await collectProjectFiles(root, page)) files.add(file)
-    }
+    const { projectPaths: files } = await collectProjectGraph(root, new Map(pages.map(page => [page, page])))
     for (const projectPath of files) {
       const compiled = await compileProjectModule({
         root, projectPath, resolveModule, moduleUrl,

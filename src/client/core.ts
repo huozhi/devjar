@@ -1,6 +1,7 @@
-import { textModuleSuffix, isTextImport, createTextModule } from '../shared/text'
+import { createModuleGraph, describeImport, isRelative, linkImport, moduleCandidates, moduleExtensions } from '../shared/modules'
+import { textModuleSuffix, createTextModule } from '../shared/text'
 import { createJsonModule } from '../shared/json'
-import { createModule } from './module'
+import { createModule, loadModule } from './module'
 import type { ModuleRuntime } from './module'
 import { init, parse } from 'es-module-lexer/minimal'
 import { routeFromPagePath, sourceExtensions } from '../shared/project'
@@ -14,9 +15,7 @@ export type IframeRouteManifest = {
 }
 
 let esModuleLexerInit = false
-const isRelative = (specifier: string) => specifier.startsWith('./') || specifier.startsWith('../')
 const localImportPrefix = '__DEVJAR_LOCAL_IMPORT__'
-const localExtensions = [...sourceExtensions, '.css', '.json']
 
 function createLocalImportPlaceholder(moduleKey: string) {
   return `${localImportPrefix}${encodeURIComponent(moduleKey)}__`
@@ -67,10 +66,7 @@ function resolveRelativeModule(
   const requestedPath = resolveRelativePath(importer, imported)
   const candidates = text || /\.[^/]+$/.test(requestedPath)
     ? [requestedPath]
-    : [
-        ...localExtensions.map(extension => requestedPath + extension),
-        ...localExtensions.map(extension => `${requestedPath}/index${extension}`),
-      ]
+    : moduleCandidates(requestedPath, moduleExtensions)
   for (const candidate of candidates) {
     const moduleKey = localFiles.get(candidate)
     if (moduleKey) return moduleKey
@@ -94,13 +90,12 @@ function replaceImports(
 
   // start, end, statementStart, statementEnd, assertion, name
   imports.forEach(imported => {
-    const { s, e, ss, se, n, d } = imported
-    if (!n) return
-    code += source.slice(lastIndex, ss) // content from last import to beginning of this line
-
-    const text = isTextImport(source, imported)
-    if (text && !isRelative(n)) throw new Error('Text imports must reference a local file: ' + n)
-    const resolvedKey = isRelative(n)
+    const info = describeImport(source, imported)
+    if (!info) return
+    const { name: n, local, text } = info
+    const { ss, se } = imported
+    code += source.slice(lastIndex, ss)
+    const resolvedKey = local
       ? resolveRelativeModule(filename, n, localFiles, text)
       : undefined
 
@@ -110,16 +105,9 @@ function replaceImports(
     if (localModuleKey && localModuleKey.endsWith('.css')) {
       // Map './styles.css' -> '@styles.css', and collect it
       cssImports.push(localModuleKey)
-    } else if (text && localModuleKey) {
-      const placeholder = createLocalImportPlaceholder(localModuleKey)
-      code += source.substring(ss, s) + (d < 0 ? placeholder + source.substring(e, e + 1) : JSON.stringify(placeholder) + ')')
     } else {
-      const specifier = localModuleKey
-        ? createLocalImportPlaceholder(localModuleKey)
-        : resolveModule(n)
-      code += source.substring(ss, s)
-      code += d >= 0 ? JSON.stringify(specifier) : specifier
-      code += source.substring(e, se)
+      const specifier = localModuleKey ? createLocalImportPlaceholder(localModuleKey) : resolveModule(n)
+      code += linkImport(source, imported, specifier, text)
     }
     if (localModuleKey) dependencies.push(localModuleKey)
     lastIndex = se
@@ -464,7 +452,7 @@ function createMainScript() {
 'use strict';
 const script = document.currentScript;
 if (!script?.isConnected) return;
-const createModule = ${createModule.toString()};
+const createModule = (${loadModule.toString()}).bind(null, ${createModuleGraph.toString()});
 const createRenderer = ${createRenderer.toString()};
 script.dispatchEvent(new CustomEvent('devjar:initialize', {
   detail: resolveModule => createRenderer(createModule, resolveModule),
