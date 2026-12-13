@@ -45,6 +45,7 @@ const transformAssets = JSON.parse(
 ) as Record<string, string>
 const required = [
   ...['base', 'minimal', 'github', 'editorial', 'academic', 'print'].map(name => `dist/markdown-styles/${name}.css`),
+  'google-font.d.ts',
   'dist/bin.js',
   'dist/client.js',
   'dist/http-loader.mjs',

@@ -22,6 +22,9 @@
   "author": "huozhi",
   "type": "module",
   "exports": {
+    "./font/google/*": {
+      "types": "./google-font.d.ts"
+    },
     ".": {
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
@@ -31,6 +34,7 @@
     "devjar": "./dist/bin.js"
   },
   "files": [
+    "google-font.d.ts",
     "dist"
   ],
   "publishConfig": {
