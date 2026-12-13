@@ -1,4 +1,5 @@
-import { textModuleSuffix, isTextImport, createTextModule } from '../shared/text'
+import { createModuleGraph, describeImport, linkImport, moduleCandidates, moduleExtensions } from '../shared/modules'
+import { textModuleSuffix, createTextModule } from '../shared/text'
 import { createJsonModule } from '../shared/json'
 import { createHash } from 'node:crypto'
 import { readFile, realpath, stat } from 'node:fs/promises'
@@ -6,7 +7,7 @@ import { basename, extname, relative, resolve, sep } from 'node:path'
 import { init, parse } from 'es-module-lexer/minimal'
 import { minifySync } from 'oxc-minify'
 import { transformSync } from 'oxc-transform'
-import { sourceExtensions, withBase } from '../shared/project'
+import { withBase } from '../shared/project'
 import { getTransformErrorMessage, getTransformOptions } from './transform'
 import type { HmrUpdate } from './protocol'
 
@@ -30,12 +31,7 @@ export const staticAssetExtensions = [
   '.woff',
   '.woff2',
 ] as const
-export const localExtensions = [...sourceExtensions, '.css', '.json', ...staticAssetExtensions]
-
-type ModuleGraphEntry = {
-  dependencies: Set<string>
-  refreshBoundary: boolean
-}
+export const localExtensions = [...moduleExtensions, ...staticAssetExtensions]
 
 export type CompiledProjectModule = {
   code: string
@@ -103,16 +99,12 @@ function isInside(root: string, path: string) {
 async function findSourceFile(path: string) {
   if (await fileExists(path) && localExtensions.includes(extname(path).toLowerCase())) return path
   if (extname(path)) return
-  for (const extension of localExtensions) {
-    if (await fileExists(path + extension)) return path + extension
-  }
-  for (const extension of localExtensions) {
-    const indexPath = resolve(path, `index${extension}`)
-    if (await fileExists(indexPath)) return indexPath
+  for (const candidate of moduleCandidates(path, localExtensions)) {
+    if (await fileExists(candidate)) return candidate
   }
 }
 
-async function localImports(projectPath: string, source: string) {
+async function localImports(projectPath: string, source: string, packages: Set<string>) {
   const output = transformSync(
     projectPath,
     source,
@@ -125,9 +117,10 @@ async function localImports(projectPath: string, source: string) {
   const [parsedImports] = parse(output.code)
   const imports = new Set<string>()
   for (const imported of parsedImports) {
-    if (imported.n?.startsWith('./') || imported.n?.startsWith('../')) {
-      imports.add(imported.n + (isTextImport(output.code, imported) ? textModuleSuffix : ''))
-    }
+    const info = describeImport(output.code, imported)
+    if (!info) continue
+    if (info.local) imports.add(info.name + (info.text ? textModuleSuffix : ''))
+    else packages.add(info.name)
   }
   return imports
 }
@@ -182,51 +175,30 @@ function rewriteCssAssets(
   )
 }
 
-export async function usesDevjarRuntime(root: string, projectPaths: Set<string>) {
-  for (const projectPath of projectPaths) {
-    if (!sourceExtensions.includes(extname(projectPath))) continue
-    const source = await readFile(resolve(root, projectPath), 'utf8')
-    const output = transformSync(
-      projectPath,
-      source,
-      getTransformOptions(projectPath, false, false),
-    )
-    const error = getTransformErrorMessage(output.errors)
-    if (error) return true
-
-    await init()
-    const [imports] = parse(output.code)
-    if (imports.some(imported => imported.n === 'devjar')) return true
-  }
-  return false
-}
-
-export async function collectPackageImports(root: string, projectPaths: Set<string>) {
-  const specifiers = new Set<string>()
-  for (const projectPath of projectPaths) {
-    if (!sourceExtensions.includes(extname(projectPath))) continue
-    const source = await readFile(resolve(root, projectPath), 'utf8')
-    const output = transformSync(
-      projectPath,
-      source,
-      getTransformOptions(projectPath, false, false),
-    )
-    const error = getTransformErrorMessage(output.errors)
-    if (error) throw new Error(error)
-
-    await init()
-    const [imports] = parse(output.code)
-    for (const imported of imports) {
-      if (imported.n
-        && imported.n !== 'devjar'
-        && !imported.n.startsWith('./')
-        && !imported.n.startsWith('../')) specifiers.add(imported.n)
+export async function collectProjectGraph(root: string, routes: Map<string, string>) {
+  const packages = new Set<string>()
+  const entries = new Map<string, Set<string>>()
+  const edges = new Map<string, string[]>()
+  const routeFiles = new Map<string, Set<string>>()
+  const projectPaths = new Set<string>()
+  for (const [route, page] of routes) {
+    let files = entries.get(page)
+    if (!files) {
+      files = await visitEntry(root, page, packages, edges)
+      entries.set(page, files)
+      for (const file of files) projectPaths.add(file)
     }
+    routeFiles.set(route, files)
   }
-  return specifiers
+  const devjarRuntime = packages.delete('devjar')
+  return { packages, routeFiles, projectPaths, devjarRuntime }
 }
 
-export async function collectProjectFiles(root: string, entry: string) {
+export function collectProjectFiles(root: string, entry: string) {
+  return visitEntry(root, entry, new Set(), new Map())
+}
+
+async function visitEntry(root: string, entry: string, packages: Set<string>, edges: Map<string, string[]>) {
   const projectPaths = new Set<string>()
   const queue = [entry]
   const visited = new Set<string>()
@@ -247,22 +219,31 @@ export async function collectProjectFiles(root: string, entry: string) {
     if (text) continue
     if (isStaticAsset(canonicalPath) || extname(canonicalPath) === '.json') continue
 
+    const cached = edges.get(visitKey)
+    if (cached) {
+      queue.push(...cached)
+      continue
+    }
+    const dependencies: string[] = []
+    edges.set(visitKey, dependencies)
     const source = await readFile(canonicalPath, 'utf8')
     if (extname(canonicalPath) === '.css') {
       for (const asset of (await resolveCssAssets(root, canonicalPath, source)).values()) {
-        queue.push(asset.path)
+        dependencies.push(asset.path)
       }
+      queue.push(...dependencies)
       continue
     }
-    for (const specifier of await localImports(projectPath, source)) {
+    for (const specifier of await localImports(projectPath, source, packages)) {
       const text = specifier.endsWith(textModuleSuffix)
       const target = resolve(canonicalPath, '..', text ? specifier.slice(0, -textModuleSuffix.length) : specifier)
       const imported = text ? (await fileExists(target) ? target : undefined) : await findSourceFile(target)
       if (!imported) {
         throw new Error(`Cannot resolve "${specifier}" imported by ${projectPath}.\nCheck that the file exists and the import path matches its capitalization.`)
       }
-      queue.push(imported + (text ? textModuleSuffix : ''))
+      dependencies.push(imported + (text ? textModuleSuffix : ''))
     }
+    queue.push(...dependencies)
   }
   return projectPaths
 }
@@ -432,40 +413,28 @@ export async function compileProjectModule(
   const replacements: Array<{ start: number, end: number, value: string }> = []
   const localDependencies: string[] = []
   for (const imported of imports) {
-    if (!imported.n) continue
+    const info = describeImport(output.code, imported)
+    if (!info) continue
+    const { name, local, text } = info
     let value: string
-    const text = isTextImport(output.code, imported)
-    if (text && !imported.n.startsWith('./') && !imported.n.startsWith('../')) {
-      throw new Error('Text imports must reference a local file: ' + imported.n)
-    }
-    if (imported.n === 'devjar') {
+    if (name === 'devjar') {
       value = options.runtimeModuleUrl
-    } else if (imported.n.startsWith('./') || imported.n.startsWith('../')) {
+    } else if (local) {
       const importedPath = await resolveProjectSource(
         options.root,
-        relative(options.root, resolve(sourcePath, '..', imported.n)),
+        relative(options.root, resolve(sourcePath, '..', name)),
         text,
       )
       const importedProjectPath = relative(options.root, importedPath).split(sep).join('/') + (text ? textModuleSuffix : '')
       value = options.moduleUrl(importedProjectPath)
       localDependencies.push(importedProjectPath)
     } else {
-      value = options.resolveModule(imported.n)
-    }
-    if (text) {
-      replacements.push({
-        start: imported.ss,
-        end: imported.se,
-        value: imported.d < 0
-          ? output.code.slice(imported.ss, imported.s) + value + output.code.slice(imported.e, imported.e + 1)
-          : output.code.slice(imported.ss, imported.s) + JSON.stringify(value) + ')',
-      })
-      continue
+      value = options.resolveModule(name)
     }
     replacements.push({
-      start: imported.s,
-      end: imported.e,
-      value: imported.d >= 0 ? JSON.stringify(value) : value,
+      start: imported.ss,
+      end: imported.se,
+      value: linkImport(output.code, imported, value, text),
     })
   }
 
@@ -501,8 +470,8 @@ globalThis.__jarRegisterModule(${JSON.stringify(projectPath)}, import.meta.url, 
 }
 
 export class DevModuleGraph {
-  private readonly modules = new Map<string, ModuleGraphEntry>()
-  private readonly importers = new Map<string, Set<string>>()
+  private readonly graph = createModuleGraph()
+  private readonly boundaries = new Set<string>()
   private readonly versions = new Map<string, number>()
 
   constructor(private readonly base: string) {}
@@ -512,31 +481,16 @@ export class DevModuleGraph {
   )
 
   isTracked(projectPath: string) {
-    return this.modules.has(projectPath)
-      || this.modules.has(projectPath + textModuleSuffix)
-      || Boolean(this.importers.get(projectPath)?.size)
-      || Boolean(this.importers.get(projectPath + textModuleSuffix)?.size)
+    return this.graph.dependencies.has(projectPath)
+      || this.graph.dependencies.has(projectPath + textModuleSuffix)
+      || Boolean(this.graph.importers.get(projectPath)?.size)
+      || Boolean(this.graph.importers.get(projectPath + textModuleSuffix)?.size)
   }
 
   update(projectPath: string, compiled: CompiledProjectModule) {
-    const previous = this.modules.get(projectPath)
-    for (const dependency of previous?.dependencies || []) {
-      this.importers.get(dependency)?.delete(projectPath)
-    }
-
-    const dependencies = new Set(compiled.dependencies)
-    this.modules.set(projectPath, {
-      dependencies,
-      refreshBoundary: compiled.refreshBoundary,
-    })
-    for (const dependency of dependencies) {
-      let dependencyImporters = this.importers.get(dependency)
-      if (!dependencyImporters) {
-        dependencyImporters = new Set()
-        this.importers.set(dependency, dependencyImporters)
-      }
-      dependencyImporters.add(projectPath)
-    }
+    this.graph.update(projectPath, compiled.dependencies)
+    if (compiled.refreshBoundary) this.boundaries.add(projectPath)
+    else this.boundaries.delete(projectPath)
   }
 
   invalidate(changedFiles: string[]) {
@@ -546,27 +500,32 @@ export class DevModuleGraph {
     let reload = false
 
     for (const projectPath of changedFiles) {
-      if (!this.modules.has(projectPath) && !this.importers.has(projectPath)) continue
+      if (!this.graph.dependencies.has(projectPath) && !this.graph.importers.has(projectPath)) continue
       invalidated.add(projectPath)
-      if (this.modules.has(projectPath + textModuleSuffix)) invalidated.add(projectPath + textModuleSuffix)
+      if (this.graph.dependencies.has(projectPath + textModuleSuffix)) invalidated.add(projectPath + textModuleSuffix)
       if (extname(projectPath).toLowerCase() === '.css') {
-        if (this.modules.has(projectPath)) cssUpdates.add(projectPath)
-        if (!this.importers.has(projectPath + textModuleSuffix)) continue
+        if (this.graph.dependencies.has(projectPath)) cssUpdates.add(projectPath)
+        if (!this.graph.importers.has(projectPath + textModuleSuffix)) continue
       }
       if (isStaticAsset(projectPath)) {
-        for (const importer of this.importers.get(projectPath) || []) {
+        for (const importer of this.graph.importers.get(projectPath) || []) {
           if (extname(importer).toLowerCase() === '.css') {
             invalidated.add(importer)
             cssUpdates.add(importer)
           }
         }
       }
-      const result = this.findRefreshBoundaries(projectPath)
-      reload ||= result.reload
-      for (const boundary of result.boundaries) {
-        invalidated.add(boundary)
-        refreshBoundaries.add(boundary)
-      }
+      const affected = this.graph.affected([projectPath], key => {
+        if (this.boundaries.has(key)) {
+          refreshBoundaries.add(key)
+          return true
+        }
+        if (!this.graph.importers.has(key)) reload = true
+        return false
+      })
+      // Every intermediate import needs a new URL, even when only the
+      // outer component re-renders.
+      for (const key of affected) invalidated.add(key)
     }
 
     for (const projectPath of invalidated) {
@@ -585,30 +544,5 @@ export class DevModuleGraph {
       })),
     ]
     return { invalidated: invalidated.size > 0, reload, updates }
-  }
-
-  private findRefreshBoundaries(projectPath: string) {
-    const boundaries = new Set<string>()
-    const visited = new Set<string>()
-    const queue = [projectPath]
-    let reload = false
-
-    while (queue.length) {
-      const current = queue.shift()!
-      if (visited.has(current)) continue
-      visited.add(current)
-      const entry = this.modules.get(current)
-      if (entry?.refreshBoundary) {
-        boundaries.add(current)
-        continue
-      }
-      const importers = this.importers.get(current)
-      if (!importers?.size) {
-        reload = true
-        continue
-      }
-      queue.push(...importers)
-    }
-    return { boundaries, reload }
   }
 }

@@ -119,11 +119,13 @@ test('changing a text file invalidates its importer, including raw CSS', () => {
   for (const path of ['notes.md', 'style.css', 'data.json']) {
     const graph = new DevModuleGraph('/')
     graph.update(textPath(path), { code: '', dependencies: [path], refreshBoundary: false, style: undefined })
-    graph.update('pages/index.tsx', { code: '', dependencies: [textPath(path)], refreshBoundary: true, style: undefined })
+    graph.update('content.ts', { code: '', dependencies: [textPath(path)], refreshBoundary: false, style: undefined })
+    graph.update('pages/index.tsx', { code: '', dependencies: ['content.ts'], refreshBoundary: true, style: undefined })
     const update = graph.invalidate([path])
     expect(update.invalidated).toBe(true)
     expect(update.reload).toBe(false)
     expect(update.updates.map(item => [item.path, item.type])).toEqual([['pages/index.tsx', 'refresh']])
+    expect(graph.moduleUrl('content.ts')).toContain('v=1')
     expect(graph.moduleUrl(textPath(path))).toContain('v=1')
   }
 })

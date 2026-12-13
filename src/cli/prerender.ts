@@ -4,8 +4,6 @@ import { extname, join, relative, sep } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { createEsmShResolver } from '../shared/cdn'
 import {
-  builtAssetUrl,
-  collectProjectFiles,
   compileProjectModule,
   moduleAssetName,
 } from './modules'
@@ -19,7 +17,9 @@ type PrerenderOptions = {
   dependencies: Record<string, string>
   devjarDependencies: Record<string, string>
   cdn: string
-  base: string
+  routeFiles: Map<string, Set<string>>
+  projectPaths: Set<string>
+  assetUrl: (path: string, contents: Buffer) => string
   resolveModule: (specifier: string) => string
   runtimeModulePath: string
 }
@@ -44,29 +44,15 @@ function serverModuleName(projectPath: string) {
 export async function prerender(options: PrerenderOptions) {
   const temporaryRoot = await mkdtemp(join(tmpdir(), 'devjar-prerender-'))
   try {
-    const projectFiles = new Set<string>()
-    const routeFiles = new Map<string, Set<string>>()
+    const { routeFiles, resolveModule, assetUrl } = options
     const projectStyles = new Map<string, string>()
-    const resolveModule = options.resolveModule
-    const pageFiles = new Map<string, Set<string>>()
-    for (const [route, entry] of options.routes) {
-      const files = pageFiles.get(entry) || await collectProjectFiles(options.root, entry)
-      pageFiles.set(entry, files)
-      routeFiles.set(route, files)
-      for (const projectPath of files) projectFiles.add(projectPath)
-    }
-
-    for (const projectPath of projectFiles) {
+    for (const projectPath of options.projectPaths) {
       const compiled = await compileProjectModule({
         root: options.root,
         projectPath,
         resolveModule,
         moduleUrl: importedPath => `./${serverModuleName(importedPath)}`,
-        assetUrl: (projectPath, contents) => builtAssetUrl(
-          projectPath,
-          contents,
-          options.base,
-        ),
+        assetUrl,
         runtimeModuleUrl: pathToFileURL(options.runtimeModulePath).href,
         development: false,
         refresh: false,
@@ -103,7 +89,7 @@ export async function prerender(options: PrerenderOptions) {
       for (const projectPath of files) {
         if (extname(projectPath) === '.css') {
           const style = Buffer.from(projectStyles.get(projectPath)!)
-          stylesheets.push({ projectPath, href: builtAssetUrl(projectPath, style, options.base) })
+          stylesheets.push({ projectPath, href: assetUrl(projectPath, style) })
         }
       }
       result[route] = { ...rendered[route], stylesheets }
