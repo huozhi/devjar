@@ -27,6 +27,8 @@ export type VendorModulesOptions = {
 }
 
 export type VendoredModules = {
+  /** Names this set of vendored files: it changes whenever any of them does */
+  revision: string
   moduleUrl: (sourceUrl: string, base: string) => string
   inline: () => Record<string, string>
   write: (destination: string, base: string) => Promise<void>
@@ -269,6 +271,7 @@ export async function vendorModules(options: VendorModulesOptions): Promise<Vend
   }
 
   return {
+    revision,
     moduleUrl: localUrl,
     inline() {
       const imports: Record<string, string> = {}

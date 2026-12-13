@@ -12,7 +12,7 @@ import {
 } from '../src/cli/index'
 import { CDN_HOST, createEsmShResolver } from '../src/shared/cdn'
 import { createIframeRouteManifest, linkModules } from '../src/client/core'
-import { builtModuleUrl, collectProjectFiles, compileProjectModule } from '../src/cli/modules'
+import { buildId, builtModuleUrl, collectProjectFiles, compileProjectModule } from '../src/cli/modules'
 import { getTailwindBrowserUrl, getTailwindBuildUrls } from '../src/cli/tailwind'
 import { extractTailwindCandidates } from '../src/cli/tailwind-build'
 import { testCdnModule } from '../scripts/test-cdn'
@@ -716,6 +716,22 @@ export default function Page() { return <><img className="hero" src={icon} /><Ca
   })
 })
 
+test('a build is named after its sources and dependencies', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'devjar-build-id-'))
+  try {
+    await writeFile(join(root, 'page.tsx'), 'export default () => null')
+    await writeFile(join(root, 'notes.md'), 'Notes')
+    const options = { root, projectPaths: ['page.tsx', 'notes.md?devjar-text'], base: '/', vendorRevision: 'a', runtime: Buffer.from('client') }
+    const first = await buildId(options)
+    expect(await buildId({ ...options, projectPaths: [...options.projectPaths].reverse() })).toBe(first)
+    expect(await buildId({ ...options, vendorRevision: 'b' })).not.toBe(first)
+    await writeFile(join(root, 'notes.md'), 'Changed notes')
+    expect(await buildId(options)).not.toBe(first)
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
 describe('production build', () => {
   let projectRoot = ''
   let buildRoot = ''
@@ -801,7 +817,8 @@ describe('production build', () => {
     // Project CSS ships as a hashed file; its module links the file instead of embedding the CSS.
     const stylesAsset = assetFiles.find(file => /^styles-[a-f0-9]{10}\.css$/.test(file))!
     expect(await readFile(join(buildRoot, '_jar/assets', stylesAsset), 'utf8')).toContain('accent-color: #84cc16')
-    const stylesModule = await readFile(join(buildRoot, '_jar/modules', `${Buffer.from('styles.css').toString('base64url')}.js`), 'utf8')
+    const [build] = await readdir(join(buildRoot, '_jar/modules'))
+    const stylesModule = await readFile(join(buildRoot, '_jar/modules', build, `${Buffer.from('styles.css').toString('base64url')}.js`), 'utf8')
     expect(stylesModule).toContain(`/preview/_jar/assets/${stylesAsset}`)
     expect(stylesModule).not.toContain('accent-color')
     const tailwindAsset = assetFiles.find(file => /^tailwind-[a-f0-9]{10}\.css$/.test(file))
@@ -976,12 +993,18 @@ export function Message() { return <aside>{note}</aside> }`)
       const aboutDocument = await readFile(join(result.outDir, 'guides/about/index.html'), 'utf8')
       const preloads = (html: string) => [...html.split('</head>')[0].matchAll(/<link rel="modulepreload" href="([^"]+)">/g)]
         .map(match => match[1])
+      // Each page carries the routes of its own build, so it never imports a newer deployment's modules
+      const embeddedRoutes = (html: string) => JSON.parse(/<script type="application\/json" id="__jarRoutes">(.*?)<\/script>/.exec(html)![1])
+      const routes = embeddedRoutes(document)
+      expect(routes).toEqual(JSON.parse(await readFile(join(result.outDir, '_jar/routes.json'), 'utf8')))
+      expect(embeddedRoutes(aboutDocument)).toEqual(routes)
+      const build = /^\/_jar\/modules\/([a-f0-9]{12})\//.exec(routes.routes['/'].module)![1]
       const expectedModules = [
         'pages/index.tsx', 'components/message.tsx', 'styles.css',
         'assets/logo.svg', 'notes.md?devjar-text', 'assets/background.png', 'assets/body.woff2',
-      ].map(path => builtModuleUrl(path, '/'))
+      ].map(path => builtModuleUrl(path, '/', build))
       expect(preloads(document).sort()).toEqual(expectedModules.sort())
-      expect(preloads(aboutDocument)).toEqual([builtModuleUrl('pages/guides/about.tsx', '/')])
+      expect(preloads(aboutDocument)).toEqual([builtModuleUrl('pages/guides/about.tsx', '/', build)])
       for (const url of preloads(document)) {
         expect(await readFile(join(result.outDir, url), 'utf8')).not.toBe('')
       }

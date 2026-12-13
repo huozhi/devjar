@@ -48,6 +48,8 @@ export async function createRouteEvaluator(root: string, pages: string[], resolv
         const input: RouteInput = {
           imports: {
             react: resolveModule('react'),
+            // Packages leave ReactDOM to the page (see createEsmShResolver)
+            'react-dom': resolveModule('react-dom'),
             'react/jsx-runtime': resolveModule('react/jsx-runtime'),
             'es-module-lexer/minimal': resolveModule('es-module-lexer/minimal'),
           },

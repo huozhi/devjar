@@ -8,6 +8,7 @@ import { CDN_HOST, createEsmShResolver, normalizeCdnHost } from '../shared/cdn'
 import {
   builtAssetUrl,
   builtModuleUrl,
+  buildId,
   collectProjectGraph,
   compileProjectModule,
   devAssetUrl,
@@ -190,6 +191,8 @@ type HtmlOptions = {
   content: string
   stylesheets: LinkedStylesheet[]
   modulePreloads: string[]
+  /** Built pages carry their own routes, so they never load a newer build's modules */
+  routeManifest: RouteManifest | undefined
 }
 
 function metadataTags(files: string[], base: string, origin: string) {
@@ -282,11 +285,14 @@ addEventListener('unhandledrejection', event => showBootstrapError(event.reason?
 </script>`
     : ''
   const browserLog = options.liveReload ? browserLogScript(withBase(options.base, browserLogPath)) : ''
+  const routeManifest = options.routeManifest
+    ? `<script type="application/json" id="__jarRoutes">${JSON.stringify(options.routeManifest).replace(/</g, '\\u003c')}</script>`
+    : ''
   return `<!doctype html>
 <html><head>${browserLog}<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="devjar-base" content="${options.base}">${documentHead}${metadataHead}${tailwindPreload}<script type="importmap">${JSON.stringify({ imports })}</script>${modulePreloads}
 <style>${baseStyles}</style>${staticStyles}
-${tailwindStylesheet}</head><body><div id="__jar">${options.content}</div>${errorOverlay}${tailwindScript}${clientScript}</body></html>`
+${tailwindStylesheet}</head><body><div id="__jar">${options.content}</div>${errorOverlay}${tailwindScript}${routeManifest}${clientScript}</body></html>`
 }
 
 function metadataOrigin(origin: string | undefined) {
@@ -595,6 +601,7 @@ export async function startDevServer(options: DevServerOptions) {
             content: '',
             stylesheets: [],
             modulePreloads: [],
+            routeManifest: undefined,
           },
         ),
       )
@@ -880,6 +887,7 @@ async function writeRouteHtml(
     | 'metadataFiles'
     | 'metadataOrigin'
     | 'modulePreloads'
+    | 'routeManifest'
   >,
 ) {
   const outputPath = routeHtmlPath(outDir, route)
@@ -900,6 +908,7 @@ async function writeRouteHtml(
     content: rendered.markup,
     stylesheets: rendered.stylesheets,
     modulePreloads: options.modulePreloads,
+    routeManifest: options.routeManifest,
   })
   await writeFile(outputPath, document)
   if (route === '/404') await writeFile(join(outDir, '404.html'), document)
@@ -1016,11 +1025,18 @@ async function buildWithPackages(options: BuildOptions, localPackages: LocalPack
   const resolveBuiltRuntimeModule = (specifier: string) => (
     vendored.moduleUrl(resolveSourceRuntimeModule(specifier), base)
   )
+  const build = await buildId({
+    root,
+    projectPaths,
+    base,
+    vendorRevision: vendored.revision,
+    runtime: await readFile(join(await runtimeRoot(), 'client.js')),
+  })
   const manifest = createManifest(root, discovered, {
     liveReload: false,
     revision: 0,
     base,
-    moduleUrl: projectPath => builtModuleUrl(projectPath, base),
+    moduleUrl: projectPath => builtModuleUrl(projectPath, base, build),
   })
   const renderedRoutes = options.prerender && reactRoutes.size
     ? await prerender({
@@ -1085,7 +1101,8 @@ async function buildWithPackages(options: BuildOptions, localPackages: LocalPack
     await writeRouteHtml(outDir, route, renderedRoutes[route], {
       metadataFiles,
       metadataOrigin: metadataBaseOrigin,
-      modulePreloads: [...routeFiles.get(route)!].map(path => builtModuleUrl(path, base)),
+      modulePreloads: [...routeFiles.get(route)!].map(path => builtModuleUrl(path, base, build)),
+      routeManifest: manifest,
       resolveModule: resolveBuiltModule,
       resolveRuntimeModule: resolveBuiltRuntimeModule,
       tailwindUrl: undefined,
@@ -1112,7 +1129,7 @@ async function buildWithPackages(options: BuildOptions, localPackages: LocalPack
     await writeFile(join(outDir, options.sitemap), `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${locations.join('\n')}\n</urlset>\n`)
   }
   await vendored.write(join(outDir, '_jar/vendor'), base)
-  const modulesRoot = join(outDir, '_jar/modules')
+  const modulesRoot = join(outDir, '_jar/modules', build)
   const projectAssetsRoot = join(outDir, '_jar/assets')
   await mkdir(modulesRoot, { recursive: true })
   await mkdir(projectAssetsRoot, { recursive: true })
@@ -1133,7 +1150,7 @@ async function buildWithPackages(options: BuildOptions, localPackages: LocalPack
       root,
       projectPath,
       resolveModule: resolveBuiltModule,
-      moduleUrl: projectPath => builtModuleUrl(projectPath, base),
+      moduleUrl: projectPath => builtModuleUrl(projectPath, base, build),
       assetUrl,
       runtimeModuleUrl: runtimeUrl,
       development: false,
@@ -1188,6 +1205,7 @@ export async function startBuiltServer(options: StartServerOptions) {
       }
       if (requestPath.startsWith('/_jar/')) {
         const cacheControl = requestPath.startsWith('/_jar/assets/')
+          || requestPath.startsWith('/_jar/modules/')
           || requestPath.startsWith('/_jar/vendor/')
           || /^\/_jar\/runtime-[a-f0-9]{10}\.js$/.test(requestPath)
           ? immutableAsset

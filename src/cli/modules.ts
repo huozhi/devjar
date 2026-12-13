@@ -3,7 +3,7 @@ import { textModuleSuffix, createTextModule } from '../shared/text'
 import { createJsonModule } from '../shared/json'
 import { createHash } from 'node:crypto'
 import { readFile, realpath, stat } from 'node:fs/promises'
-import { basename, extname, relative, resolve, sep } from 'node:path'
+import { basename, extname, join, relative, resolve, sep } from 'node:path'
 import { init, parse } from 'es-module-lexer/minimal'
 import { minifySync } from 'oxc-minify'
 import { transformSync } from 'oxc-transform'
@@ -258,8 +258,22 @@ export function moduleAssetName(projectPath: string) {
   return `${Buffer.from(projectPath).toString('base64url')}.js`
 }
 
-export function builtModuleUrl(projectPath: string, base: string) {
-  return withBase(base, `/_jar/modules/${moduleAssetName(projectPath)}`)
+// Built modules live in a folder named after the build, so a page only ever imports modules from the build that
+// rendered it, never a newer deployment's (which import their own copy of React)
+export function builtModuleUrl(projectPath: string, base: string, build: string) {
+  return withBase(base, `/_jar/modules/${build}/${moduleAssetName(projectPath)}`)
+}
+
+/** Names a build after everything its modules are compiled from */
+export async function buildId(options: { root: string, projectPaths: Iterable<string>, base: string, vendorRevision: string, runtime: Buffer }) {
+  const hash = createHash('sha256')
+  for (const part of [options.base, options.vendorRevision]) hash.update(part).update('\0')
+  hash.update(options.runtime).update('\0')
+  for (const projectPath of [...options.projectPaths].sort()) {
+    const file = projectPath.endsWith(textModuleSuffix) ? projectPath.slice(0, -textModuleSuffix.length) : projectPath
+    hash.update(projectPath).update('\0').update(await readFile(join(options.root, file))).update('\0')
+  }
+  return hash.digest('hex').slice(0, 12)
 }
 
 function browserCssModule(source: string, projectPath: string) {

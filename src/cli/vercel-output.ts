@@ -12,6 +12,11 @@ export const vercelOutputConfig = {
       continue: true,
     },
     {
+      src: '/_jar/modules/(.*)',
+      headers: { 'Cache-Control': immutable },
+      continue: true,
+    },
+    {
       src: '/_jar/vendor/(.*)',
       headers: { 'Cache-Control': immutable },
       continue: true,

@@ -76,6 +76,8 @@ export async function prerender(options: PrerenderOptions) {
       reactDomServer: resolveModule('react-dom/server'),
       imports: {
         react: resolveModule('react'),
+        // Packages leave ReactDOM to the page (see createEsmShResolver)
+        'react-dom': resolveModule('react-dom'),
         'react/jsx-runtime': resolveModule('react/jsx-runtime'),
         'es-module-lexer/minimal': resolveRuntimeModule('es-module-lexer/minimal'),
       },
