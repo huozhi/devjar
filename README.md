@@ -286,6 +286,8 @@ npx devjar [command] [root] [options]
 | `--host <host>` | `dev`, `start` | `localhost`; `0.0.0.0` enables network access |
 | `--port <port>` | `dev`, `start` | `3000`, or the next free port |
 | `--cdn <url>` | `dev`, `build` | `https://esm.sh` |
+| `--offline` | `build` | Only use cached CDN dependencies |
+| `--refresh` | `build` | Fetch fresh CDN dependencies |
 | `--exclude <path>` | `build` | Page file or directory to omit; repeatable |
 | `--math` | `dev`, `build` | Render LaTeX math in Markdown at build time |
 | `--theme <name>` | `dev`, `build` | Markdown theme: `minimal` (default), `github`, `editorial`, or `academic` |
@@ -398,15 +400,23 @@ rules are not supported in development.
 </details>
 
 <details>
-<summary>Custom module CDN</summary>
+<summary>Build cache and custom module CDN</summary>
 
 ```sh
 npx devjar dev --cdn https://modules.example.com
 npx devjar build --cdn https://modules.example.com
 ```
 
-Use an ESM CDN supporting `package@version/subpath` URLs. It must be available
-during the build; deployed dependencies are served locally.
+Use an ESM CDN supporting `package@version/subpath` URLs. Builds reuse cached
+responses for 24 hours under `$XDG_CACHE_HOME/devjar` or `~/.cache/devjar`.
+Pin package versions for predictable builds. Specifying just one React or
+React DOM version also selects the matching renderer or React version.
+
+After a successful online build, `devjar build --offline` reuses cached
+dependencies even if expired and reports any missing URL. Run
+`devjar build --refresh` to update the cache. Development still loads CDN
+packages in the browser. The flags only control Devjar's dependency requests.
+Fetching the CLI with `npx` and requests made by your own code can require a network.
 
 </details>
 

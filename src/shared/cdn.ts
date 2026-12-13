@@ -6,7 +6,7 @@ const defaultVersions: Record<string, string> = {
   'react-refresh': '0.17.0',
 }
 
-function packageName(specifier: string) {
+export function packageName(specifier: string) {
   if (specifier.startsWith('@')) return specifier.split('/').slice(0, 2).join('/')
   return specifier.split('/')[0]
 }
@@ -25,9 +25,14 @@ export function createEsmShResolver(
   development: boolean,
 ) {
   const host = normalizeCdnHost(cdn)
+  // A single React pin should select a matching renderer in all environments.
+  // Local paths belong to individual packages and cannot be shared.
+  const react = dependencies.react || dependencies['react-dom']
+  const pairedVersion = react && /^[~^]?\d/.test(react) ? react : undefined
   return (specifier: string) => {
     const name = packageName(specifier)
-    const version = dependencies[name] || defaultVersions[name]
+    const paired = name === 'react' || name === 'react-dom'
+    const version = dependencies[name] || (paired && pairedVersion) || defaultVersions[name]
     if (version && /^(?:file:|link:|workspace:|git|https?:)/.test(version)) {
       throw new Error(`CDN dependencies cannot use ${name}@${version}`)
     }

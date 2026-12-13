@@ -31,6 +31,8 @@ Commands:
 Options:
   --math          Render LaTeX math in Markdown pages (dev and build)
   --theme <name>  Markdown theme: minimal, github, editorial, academic (dev and build; default: minimal)
+  --offline       Use only cached build dependencies
+  --refresh       Fetch fresh build dependencies
   --cdn <url>      ESM-compatible module CDN (dev and build)
   --base <path>    Public base path (dev and build; default: /)
   --origin <url>   Absolute origin for metadata URLs (build; default: Vercel URL or http://localhost:3000)
@@ -102,7 +104,7 @@ async function startRoot(root: string, outDir: string | undefined) {
 async function run() {
   const args = process.argv.slice(2)
   let takeUpdateHint: (() => string | undefined) | undefined
-  if (process.stderr.isTTY && !process.env.CI && !process.env.NO_UPDATE_NOTIFIER
+  if (!args.includes('--offline') && process.stderr.isTTY && !process.env.CI && !process.env.NO_UPDATE_NOTIFIER
     && !args.includes('--version') && !args.includes('-v')) {
     takeUpdateHint = createUpdateHint({
       version: await version(),
@@ -137,9 +139,14 @@ async function run() {
   let math = false
   let outDir: string | undefined
   const exclude: string[] = []
+  const offline = args.includes('--offline')
+  const refresh = args.includes('--refresh')
+  if (offline && refresh) throw new Error('Choose either --offline or --refresh')
+  if ((offline || refresh) && command !== 'build') throw new Error('--offline and --refresh are only available for build')
 
   for (let index = 0; index < args.length; index++) {
     const arg = args[index]
+    if (arg === '--offline' || arg === '--refresh') continue
     if (arg === '--host') host = valueAfter(args, index++)
     else if (arg === '--port' || arg === '-p') port = Number(valueAfter(args, index++))
     else if (arg === '--cdn') cdn = valueAfter(args, index++)
@@ -185,6 +192,7 @@ async function run() {
   if (command === 'build') {
     const result = await buildProject({
       root: root || process.cwd(),
+      cacheMode: offline ? 'offline' : refresh ? 'refresh' : 'default',
       outDir: outDir || 'dist',
       cdn,
       prerender: true,

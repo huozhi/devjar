@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto'
 import { readFileSync, realpathSync, watch, type FSWatcher } from 'node:fs'
 import { extname, isAbsolute, join, posix, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { createEsmShResolver } from '../shared/cdn'
+import { createEsmShResolver, packageName } from '../shared/cdn'
 import { compileProjectModule } from './modules'
 
 type Package = {
@@ -81,6 +81,15 @@ function entryPoint(pkg: Package, subpath: string, development: boolean, platfor
 
 /** Only explicitly declared local packages are exposed through these URLs. */
 export class LocalPackages {
+  private manifests = new Map<string, Package>()
+
+  private manifest(root: string) {
+    if (this.options.development) return readPackage(root)
+    const pkg = this.manifests.get(root) || readPackage(root)
+    this.manifests.set(root, pkg)
+    return pkg
+  }
+
   private roots = new Map<string, string>()
   private watchers = new Map<string, FSWatcher>()
 
@@ -99,12 +108,14 @@ export class LocalPackages {
 
   resolve(specifier: string, platform: 'browser' | 'server', importerRoot: string): string {
     if (/^https?:\/\//.test(specifier)) return specifier
-    const name = specifier.startsWith('@') ? specifier.split('/').slice(0, 2).join('/') : specifier.split('/')[0]
-    const project = readPackage(this.options.root)
-    const importer = importerRoot === this.options.root ? project : readPackage(importerRoot)
+    const name = packageName(specifier)
+    const project = this.manifest(this.options.root)
+    const importer = importerRoot === this.options.root ? project : this.manifest(importerRoot)
     const projectDependencies = { ...project.devDependencies, ...project.dependencies }
     const dependencies = { ...importer.dependencies, ...projectDependencies }
-    if (['react', 'react-dom', 'react-refresh'].includes(name) && !(name in projectDependencies)) delete dependencies[name]
+    for (const shared of ['react', 'react-dom', 'react-refresh']) {
+      if (!(shared in projectDependencies)) delete dependencies[shared]
+    }
     const version = dependencies[name]
     const dependencyRoot = Object.prototype.hasOwnProperty.call(projectDependencies, name) ? this.options.root : importerRoot
     const path = version && localPath(version, dependencyRoot)
@@ -118,7 +129,7 @@ export class LocalPackages {
       })
       this.watchers.set(root, watcher)
     }
-    return this.url(id, entryPoint(readPackage(root), specifier.slice(name.length), this.options.development, platform), platform)
+    return this.url(id, entryPoint(this.manifest(root), specifier.slice(name.length), this.options.development, platform), platform)
   }
 
   async load(url: URL): Promise<{ contents: string, contentType: string }> {
