@@ -1,0 +1,4 @@
+.devjar-markdown { padding: clamp(20px, 5vw, 36px); margin: 0 auto; font-size: clamp(14px, 3vw, 17px); line-height: 1.55; }
+.devjar-markdown h1 { font-size: clamp(24px, 6vw, 34px); margin: 0 0 .45em; }
+.devjar-markdown h2 { font-size: 1.2em; margin: 1em 0 .4em; }
+.devjar-markdown p, .devjar-markdown ul { margin: 0; }

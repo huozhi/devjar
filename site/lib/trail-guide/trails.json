@@ -1,0 +1,20 @@
+[
+  {
+    "slug": "pine",
+    "name": "Pine Ridge",
+    "distance": 12,
+    "gain": 620,
+    "color": "#f2542d",
+    "profile": [0,12,17,13,28,33,56,48,61,79,64,70,53,56,31,20,25,11,0],
+    "description": "Follow the old fire road through the pines. The last climb opens onto a long ridge with views of the lake."
+  },
+  {
+    "slug": "lake",
+    "name": "Lake Loop",
+    "distance": 6,
+    "gain": 140,
+    "color": "#ff9f80",
+    "profile": [0,3,7,5,8,16,12,7,5,8,6,9,13,10,7,5,2,4,0],
+    "description": "Start at the boat shed and follow the shoreline clockwise. A wooden boardwalk crosses the reeds on the north shore."
+  }
+]

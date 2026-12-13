@@ -1,3 +1,4 @@
+import { Activity, useState } from 'react'
 import { Codesandbox } from './codesandbox'
 import { demoFiles, demoContentPresets, demoContentJson } from '../lib/demo-files'
 import { drumFiles, shuffleDrumPattern } from '../lib/examples/drums'
@@ -15,31 +16,29 @@ const shaderAction = { label: 'Shuffle setting', generate: shuffleShaderSettings
 
 const examples = [
   { id: 'drums', files: drumFiles, focusFile: 'patterns/pocket.ts', label: 'Drum machine', editorAction: { label: 'Shuffle beat', generate: shuffleDrumPattern, playback: true } },
-  { id: 'template', files: demoFiles, focusFile: 'content.json', label: 'CMS example', editorAction: undefined },
+  { id: 'shader', files: shaderFiles, focusFile: 'vgpu.ts', label: 'Shader', editorAction: shaderAction, scrollDemo: themeScroll },
+  { id: 'template', files: demoFiles, focusFile: 'content.json', label: 'CMS', editorAction: undefined, scrollDemo: contentScroll },
 ]
+
 export function ExampleGallery() {
+  const [active, setActive] = useState(examples[0])
   return (
-    <>
-      <div id="shader" className="hero-playground scroll-demo">
-        <div className="scroll-demo-content">
-          <div className="demo-intro"><span>VPGU playground</span><span>Watch the code change live</span></div>
-          <Codesandbox files={shaderFiles} focusFile="vgpu.ts" editorAction={shaderAction} scrollDemo={themeScroll} />
-        </div>
-      </div>
-      <section className="example-gallery" aria-label="More live examples">
-        <div className="examples-intro">
-          <h2>Gallery</h2>
-          <p>See the code change as you scroll. Make it your own in the editor.</p>
-        </div>
-        {examples.map((example, index) => (
-          <section key={example.id} id={example.id} className={(index % 2 === 0 ? 'example-row example-row--editor-first' : 'example-row') + (example.id === 'template' ? ' scroll-demo' : '')} aria-label={example.label}>
-            <div className={example.id === 'template' ? 'scroll-demo-content' : undefined}>
-            <h3 className="example-row-heading">{example.label}</h3>
-            <Codesandbox files={example.files} focusFile={example.focusFile} editorAction={example.editorAction} scrollDemo={example.id === 'template' ? contentScroll : undefined} />
-            </div>
-          </section>
+    <div className="example-gallery">
+      <div className="example-picker" role="group" aria-label="Playground examples">
+        {examples.map(example => (
+          <button key={example.id} aria-pressed={example === active} onClick={() => setActive(example)}>
+            {example.label}
+          </button>
         ))}
-      </section>
-    </>
+      </div>
+      {examples.map(example => (
+        <Activity key={example.id} mode={example === active ? 'visible' : 'hidden'}>
+          <div className="scroll-demo">
+            <Codesandbox files={example.files} focusFile={example.focusFile}
+              editorAction={example.editorAction} scrollDemo={example.scrollDemo} />
+          </div>
+        </Activity>
+      ))}
+    </div>
   )
 }

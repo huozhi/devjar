@@ -6,3 +6,12 @@ export function SiteNav({ active }: { active: 'docs' | undefined }) {
     <GitHubLink />
   </nav>
 }
+
+export function SiteHeader({ active }: { active: 'docs' | undefined }) {
+  return (
+    <header className="site-header">
+      <a className="site-brand" href="/"><img src="/icon.svg" width="36" height="36" alt="" />devjar</a>
+      <SiteNav active={active} />
+    </header>
+  )
+}

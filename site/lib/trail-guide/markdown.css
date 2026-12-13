@@ -1,0 +1,7 @@
+body { background: #fff; }
+.devjar-markdown { padding: 0 6% 6%; font: 15px/1.55 system-ui, sans-serif; color: #1d1d1f; }
+.devjar-markdown .md-home { display: flex; align-items: center; height: 56px; margin-bottom: 4%; color: #6e6e73; font-size: 14px; text-decoration: none; }
+.devjar-markdown .md-home:hover { color: #1d1d1f; }
+.devjar-markdown h1 { font: 600 clamp(26px, 6vw, 44px)/1.1 system-ui, sans-serif; letter-spacing: -.035em; margin: 0 0 .5em; }
+.devjar-markdown h2 { font: 600 19px system-ui, sans-serif; letter-spacing: -.015em; margin: 1.4em 0 .3em; }
+.devjar-markdown p { margin: .5em 0; max-width: 52ch; color: #3a3a3c; }

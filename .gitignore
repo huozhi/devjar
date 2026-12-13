@@ -11,3 +11,5 @@ video/out/
 /src/client/generated/
 
 /site/public/markdown-previews/
+/site/public/file-previews/
+/site/public/trail-guide/

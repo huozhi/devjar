@@ -1,3 +1,4 @@
+import './markdown-themes.css'
 import { useState } from 'react'
 
 const themes = [

@@ -1,9 +1,8 @@
 import { Code } from '@sugar-high/react'
 import { taffy } from '@sugar-high/react/themes'
 import { Footer } from '../components/footer'
-import { HomeLink } from '../components/home-link'
 import { MarkdownThemes } from '../components/markdown-themes'
-import { SiteNav } from '../components/site-nav'
+import { SiteHeader } from '../components/site-nav'
 import '../styles.css'
 import '../docs.css'
 
@@ -40,6 +39,7 @@ const featureGroups: { title: string, id: string, features: Feature[] }[] = [
     title: 'Static sites',
     id: 'static-sites',
     features: [
+      { name: 'Single files', href: '#single-file', summary: 'Preview React or Markdown and export one HTML file.' },
       { name: 'File-based routes', href: '#routes', summary: 'Pages, nested routes, and a custom 404.' },
       { name: 'Markdown pages', href: '#markdown', summary: 'Themed HTML pages with no React runtime.' },
       { name: 'Tailwind CSS', href: '#tailwind', summary: 'Utility classes compiled at build time.' },
@@ -69,12 +69,9 @@ export default function Docs() {
       <meta name="twitter:title" content={title} />
       <meta name="twitter:description" content={description} />
       <link rel="alternate" type="text/plain" title="Devjar agent reference" href="/llms.txt" />
+      <SiteHeader active="docs" />
       <main className="docs-page">
         <header className="docs-header">
-          <div className="docs-topbar">
-            <HomeLink />
-            <SiteNav active="docs" />
-          </div>
           <h1 id="documentation">Documentation<HeadingLink hash="documentation" /></h1>
           <nav className="docs-contents" aria-label="On this page">
             <a href="#features">Features</a>
