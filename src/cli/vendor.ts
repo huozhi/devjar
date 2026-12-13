@@ -8,6 +8,7 @@ type Replacement = {
   start: number
   end: number
   target: string
+  asset: boolean
   quoted: boolean
 }
 
@@ -27,6 +28,7 @@ export type VendorModulesOptions = {
 
 export type VendoredModules = {
   moduleUrl: (sourceUrl: string, base: string) => string
+  inline: () => Record<string, string>
   write: (destination: string, base: string) => Promise<void>
 }
 
@@ -112,6 +114,7 @@ function stringReplacement(
     start: matchStart + specifierStart,
     end: matchStart + specifierStart + specifier.length,
     target,
+    asset: true,
     quoted: false,
   }
 }
@@ -204,6 +207,7 @@ export async function vendorModules(options: VendorModulesOptions): Promise<Vend
               start: imported.s,
               end: imported.e,
               target,
+              asset: false,
               quoted: imported.d >= 0,
             },
           })
@@ -252,23 +256,43 @@ export async function vendorModules(options: VendorModulesOptions): Promise<Vend
     return withBase(base, `/_jar/vendor/${revision}/${resourceName(resource)}`)
   }
 
+  function render(resource: VendorResource, resolve: (replacement: Replacement) => string) {
+    if (!resource.replacements.length && !isJavaScript(resource) && !isCss(resource)) return resource.contents
+    let source = resource.contents.toString('utf8')
+    for (const replacement of [...resource.replacements].sort((a, b) => b.start - a.start)) {
+      const value = resolve(replacement)
+      source = source.slice(0, replacement.start)
+        + (replacement.quoted ? JSON.stringify(value) : value)
+        + source.slice(replacement.end)
+    }
+    return Buffer.from(stripSourceMapReferences(source))
+  }
+
   return {
     moduleUrl: localUrl,
+    inline() {
+      const imports: Record<string, string> = {}
+      const pending = new Set<string>()
+      function encode(resource: VendorResource): string {
+        const key = 'devjar:' + localUrl(resource.url, '/')
+        if (imports[key]) return imports[key]
+        if (pending.has(key)) throw new Error(`Circular asset reference in ${resource.url}`)
+        pending.add(key)
+        const contents = render(resource, ({ target, asset }) => asset
+          ? encode(resources.get(aliases.get(target) || target)!)
+          : 'devjar:' + localUrl(target, '/'))
+        pending.delete(key)
+        const type = isJavaScript(resource) ? 'text/javascript' : resource.contentType.split(';')[0]
+        return imports[key] = `data:${type};base64,${contents.toString('base64')}#${resourceName(resource)}`
+      }
+      for (const resource of resources.values()) encode(resource)
+      return imports
+    },
     async write(destination, base) {
       const outputRoot = join(destination, revision)
       await mkdir(outputRoot, { recursive: true })
       for (const resource of resources.values()) {
-        let contents = resource.contents
-        if (resource.replacements.length || isJavaScript(resource) || isCss(resource)) {
-          let source = contents.toString('utf8')
-          for (const replacement of [...resource.replacements].sort((a, b) => b.start - a.start)) {
-            const value = localUrl(replacement.target, base)
-            source = source.slice(0, replacement.start)
-              + (replacement.quoted ? JSON.stringify(value) : value)
-              + source.slice(replacement.end)
-          }
-          contents = Buffer.from(stripSourceMapReferences(source))
-        }
+        const contents = render(resource, ({ target }) => localUrl(target, base))
         await writeFile(join(outputRoot, resourceName(resource)), contents)
       }
     },

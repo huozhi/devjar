@@ -2,7 +2,7 @@ import { homedir, networkInterfaces } from 'node:os'
 import { createUpdateHint } from '../cli/update'
 import { networkUrls } from '../cli/network'
 import { readFile } from 'node:fs/promises'
-import { isAbsolute, join, relative } from 'node:path'
+import { isAbsolute, join, relative, resolve } from 'node:path'
 import { buildProject, startBuiltServer, startDevServer } from '../cli/index'
 import { pageEntry } from '../cli/entry'
 import { isPortFree } from '../cli/port'
@@ -25,7 +25,7 @@ Build a static website from React or Markdown pages, or preview a single file.
 
 Commands:
   dev      Start a development server
-  build    Create production output in <root>/dist
+  build    Export a React or Markdown file to HTML, or a site to <root>/dist
   start    Serve the production build from <root>/dist
 
 Options:
@@ -40,7 +40,8 @@ Options:
   --exclude <path> Exclude a page file or directory from the build (repeatable)
   --host <host>    Host to listen on (dev and start; default: localhost)
   --port <port>    Port to listen on (dev and start; default: 3000, or the next free port)
-  -o, --out-dir   Build output relative to the project root (build and start; default: dist)
+  -o <file.html>  Single-file output (default: next to the input, same name)
+  -o, --out-dir   Project output relative to the project root (build and start; default: dist)
   -v, --version    Show the installed version
   -h, --help       Show this help
 
@@ -48,6 +49,7 @@ Examples:
   devjar report.html
   devjar ./output
   devjar chart.tsx
+  devjar build chart.tsx -o report.html
   devjar dev
   devjar dev examples/dashboard
   devjar build examples/dashboard
@@ -179,9 +181,12 @@ async function run() {
   if (command !== 'build' && exclude.length) throw new Error('--exclude is only available for build')
   if (command === 'dev' && outDir) throw new Error('dev does not accept --out-dir')
 
-  const page = command === 'dev' && root ? await pageEntry(root) : undefined
+  const page = command !== 'start' && root ? await pageEntry(root) : undefined
   const target = command === 'dev' && !page ? await staticTarget(root || process.cwd()) : undefined
-  if (command !== 'dev' && root && /\.(html?|[jt]sx?|md)$/i.test(root)) {
+  if (command === 'build' && !page && root && /\.([jt]sx?|md)$/i.test(root)) {
+    throw new Error(`Page file not found: ${root}`)
+  }
+  if (command !== 'dev' && !page && root && /\.(html?|[jt]sx?|md)$/i.test(root)) {
     throw new Error(`${command} needs a project with pages/. Preview a single file with: devjar ${root}`)
   }
   if (target) {
@@ -190,8 +195,14 @@ async function run() {
   }
 
   if (command === 'build') {
+    if (page && (base || origin || sitemap || exclude.length || args.includes('--out-dir'))) {
+      throw new Error('Single-file builds do not accept project flags (--base, --origin, --sitemap, --exclude, --out-dir). Use -o file.html for output.')
+    }
+    const single = page && root ? { entry: page.entry, output: resolve(outDir || root.replace(/\.[^.]+$/, '.html')) } : undefined
+    if (single && !/\.html$/i.test(single.output)) throw new Error('Single-file output must end in .html')
     const result = await buildProject({
-      root: root || process.cwd(),
+      root: page?.root || root || process.cwd(),
+      single,
       cacheMode: offline ? 'offline' : refresh ? 'refresh' : 'default',
       outDir: outDir || 'dist',
       cdn,
@@ -203,6 +214,11 @@ async function run() {
       theme,
       math,
     })
+    if (single) {
+      console.log('Built ' + relative(process.cwd(), single.output))
+      showUpdateHint()
+      return
+    }
     const deploymentRoot = vercelOutputRoot(process.cwd())
     if (deploymentRoot) await writeVercelOutput(result.outDir, deploymentRoot)
     console.log(style(1, 'Devjar build complete'))

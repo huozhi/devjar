@@ -3,7 +3,7 @@ import { execFile, spawn, type ChildProcess } from 'node:child_process'
 import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import { promisify } from 'node:util'
 import { chromium, firefox, webkit, type Browser, type Page } from '@playwright/test'
 
@@ -376,8 +376,13 @@ export default function Counter() {
   await writeFile(join(projectRoot, 'widgets/counter.tsx'), counterSource('Clicks'))
   await singleFilePage.getByRole('button', { name: 'Clicks 1' }).waitFor()
   assert.equal(await singleFilePage.evaluate(() => (window as any).__singleFileMarker), true)
-  await singleFilePage.close()
   await stopServer(server)
+  await run(devjar, ['build', 'widgets/counter.tsx', '--offline'], projectRoot)
+  await singleFilePage.route(/^https?:/, route => route.abort())
+  await singleFilePage.goto(pathToFileURL(join(projectRoot, 'widgets/counter.html')).href)
+  await singleFilePage.getByRole('button', { name: 'Clicks 0' }).click()
+  await singleFilePage.getByRole('button', { name: 'Clicks 1' }).waitFor()
+  await singleFilePage.close()
   await rm(join(projectRoot, 'widgets'), { recursive: true })
 
   // Reuse the package fixture to exercise the browser compiler through DevJar.

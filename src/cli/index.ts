@@ -1,3 +1,4 @@
+import { inlineAsset, standaloneMarkdown, standaloneReact, writeStandalone } from './standalone'
 import { createReadStream } from 'node:fs'
 import { cp, mkdir, readdir, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
@@ -68,6 +69,7 @@ export type BuildOptions = {
   outDir: string
   cdn: string | undefined
   cacheMode?: CacheMode
+  single?: { entry: string, output: string }
   prerender: boolean
   exclude: string[]
   base: string
@@ -956,8 +958,8 @@ async function buildWithPackages(options: BuildOptions, localPackages: LocalPack
     throw new Error('Sitemap filename must be a .xml file in the build output root')
   }
   const outDir = resolve(root, options.outDir)
-  const outputBoundary = await existingDirectory(outDir)
-  if (outDir === root || !isInside(root, outDir) || !isInside(root, outputBoundary)) {
+  const single = options.single
+  if (!single && (outDir === root || !isInside(root, outDir) || !isInside(root, await existingDirectory(outDir)))) {
     throw new Error('The build output must be a directory inside the project root')
   }
 
@@ -965,11 +967,13 @@ async function buildWithPackages(options: BuildOptions, localPackages: LocalPack
   const dependencies = packageDependencies(packageJson)
   const runtime = await runtimeRoot()
   const cdn = resolveCdn(options.cdn)
-  const assetUrl = (path: string, contents: Buffer) => builtAssetUrl(path, contents, base)
-  const discovered = await discover(root, options.exclude, specifier => localPackages.resolve(specifier, 'server', root))
-  warnIgnoredHtml(await findIgnoredHtml(root))
-  const metadataFiles = await discoverMetadataFiles(root)
-  await validateRouteOutput(root, discovered, metadataFiles, options.sitemap)
+  const assetUrl = single ? inlineAsset : (path: string, contents: Buffer) => builtAssetUrl(path, contents, base)
+  const discovered = single ? singlePage(root, single.entry) : await discover(root, options.exclude, specifier => localPackages.resolve(specifier, 'server', root))
+  const metadataFiles = single ? [] : await discoverMetadataFiles(root)
+  if (!single) {
+    warnIgnoredHtml(await findIgnoredHtml(root))
+    await validateRouteOutput(root, discovered, metadataFiles, options.sitemap)
+  }
   const reactRoutes = new Map([...discovered.routes].filter(([, page]) => !page.endsWith('.md')))
   const markdownPages = new Map<string, MarkdownPage>()
   for (const [route, page] of discovered.routes) {
@@ -979,6 +983,7 @@ async function buildWithPackages(options: BuildOptions, localPackages: LocalPack
     }))
   }
   const { projectPaths, routeFiles, packages: packageImports, devjarRuntime } = await collectProjectGraph(root, reactRoutes)
+  if (single && devjarRuntime) throw new Error('Embedded DevJar previews need a project build with runtime assets.')
   const devjarDependencies = devjarRuntime
     ? await readDevjarDependencies(runtime)
     : {}
@@ -1044,6 +1049,15 @@ async function buildWithPackages(options: BuildOptions, localPackages: LocalPack
   const tailwindStylesheetUrl = tailwindCss
     ? builtAssetUrl('tailwind.css', tailwindCss, base)
     : undefined
+  if (single) {
+    const markdown = markdownPages.get('/')
+    const document = markdown ? await standaloneMarkdown(markdown, theme) : await standaloneReact({
+      root, entry: single.entry, projectPaths, vendored, resolveModule: resolveBuiltModule,
+      rendered: renderedRoutes['/'], tailwindCss, baseStyles,
+    })
+    await writeStandalone(single.output, document)
+    return { root, outDir: dirname(single.output), routes: ['/'], redirects: {}, base, devjarRuntime }
+  }
   await rm(outDir, { recursive: true, force: true })
   await mkdir(outDir, { recursive: true })
   await copyPublicFiles(join(root, 'public'), outDir)
