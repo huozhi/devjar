@@ -4,6 +4,7 @@ import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { init, parse } from 'es-module-lexer/minimal'
+import { dependencyCache, fetchDependency } from '../src/cli/dependency-cache'
 import { vendorModules } from '../src/cli/vendor'
 
 describe('production dependency vendoring', () => {
@@ -55,24 +56,31 @@ export const value = 1`,
     const output = await mkdtemp(join(tmpdir(), 'devjar-vendor-'))
 
     try {
+      const cache = { ...dependencyCache('default', 'https://local.devjar.invalid'), directory: join(output, 'cache') }
       const vendored = await vendorModules({
-        load: url => fetch(url),
+        load: url => fetchDependency(url, cache),
         moduleUrls: [`${origin}/entry`],
         resolveModule: specifier => `${origin}/${specifier}`,
       })
+      const cached = await fetchDependency(origin + '/entry', { ...cache, mode: 'offline' })
+      expect(cached.url).toBe(origin + '/entry.js')
+      expect(cached.headers.get('content-type')).toBe('text/javascript')
+      expect(await cached.text()).toContain("from './dependency.js'")
+      await expect(fetchDependency(origin + '/entry?dev', { ...cache, mode: 'offline' })).rejects.toThrow('Missing cached dependency')
       const entryUrl = vendored.moduleUrl(`${origin}/entry`, '/docs/')
       expect(entryUrl).toMatch(/^\/docs\/_jar\/vendor\/[a-f0-9]{12}\/[a-f0-9]{12}\.js$/)
-      await vendored.write(output, '/docs/')
+      const destination = join(output, 'site')
+      await vendored.write(destination, '/docs/')
 
-      const revisions = await readdir(output)
+      const revisions = await readdir(destination)
       expect(revisions).toHaveLength(1)
-      const files = await readdir(join(output, revisions[0]))
+      const files = await readdir(join(destination, revisions[0]))
       expect(files).toHaveLength(8)
       expect(files.some(file => file.endsWith('.css'))).toBe(true)
       expect(files.some(file => file.endsWith('.png'))).toBe(true)
       const sourceFiles = files.filter(file => file.endsWith('.js') || file.endsWith('.css'))
       const sources = await Promise.all(sourceFiles
-        .map(file => readFile(join(output, revisions[0], file), 'utf8')))
+        .map(file => readFile(join(destination, revisions[0], file), 'utf8')))
       await init()
       for (const [index, source] of sources.entries()) {
         if (sourceFiles[index].endsWith('.js')) expect(() => parse(source)).not.toThrow()

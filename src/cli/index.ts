@@ -37,6 +37,8 @@ import { prerender, type LinkedStylesheet, type PrerenderedRoute } from './prere
 import { compileTailwind } from './tailwind-build'
 import { findIgnoredHtml } from './routes'
 import { vendorModules } from './vendor'
+import { dependencyCache, fetchDependency, type CacheMode } from './dependency-cache'
+import { buildCache } from './node-runner'
 import { LocalPackages } from './local-packages'
 import { contentTypes } from './content-types'
 import { browserLogPath, browserLogScript, createBrowserLogPrinter, receiveBrowserLog } from './browser-log'
@@ -65,6 +67,7 @@ export type BuildOptions = {
   root: string
   outDir: string
   cdn: string | undefined
+  cacheMode?: CacheMode
   prerender: boolean
   exclude: string[]
   base: string
@@ -929,7 +932,8 @@ export async function buildProject(options: BuildOptions) {
   const port = (server.address() as import('node:net').AddressInfo).port
   localPackages = createLocalPackages(`http://127.0.0.1:${port}/_jar/local`)
   try {
-    return await buildWithPackages(options, localPackages)
+    const cache = dependencyCache(options.cacheMode || 'default', `http://127.0.0.1:${port}/_jar/local`)
+    return await buildCache.run(cache, () => buildWithPackages(options, localPackages))
   } finally {
     localPackages.close()
     await new Promise<void>((resolve, reject) => {
@@ -992,7 +996,7 @@ async function buildWithPackages(options: BuildOptions, localPackages: LocalPack
   ])
   const vendored = await vendorModules({
     load: async url => {
-      if (!url.startsWith(`${localPackagePrefix}/`)) return fetch(url)
+      if (!url.startsWith(`${localPackagePrefix}/`)) return fetchDependency(url, buildCache.getStore())
       const resource = await localPackages.load(new URL(url))
       return new Response(resource.contents, {
         headers: { 'Content-Type': resource.contentType },

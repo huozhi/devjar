@@ -14,7 +14,7 @@ export type RenderedRoute = { head: string; markup: string }
 type CreateElement = (type: unknown, props: Record<string, unknown> | null, ...children: unknown[]) => unknown
 
 const input: PrerenderInput & RunnerInput = JSON.parse(await readFile(process.argv[2], 'utf8'))
-register(input.loader, { data: { imports: input.imports } })
+register(input.loader, { data: { cache: input.cache, imports: input.imports } })
 const reactModule = await import(input.react)
 const { renderToString } = await import(input.reactDomServer) as { renderToString: (element: unknown) => string }
 const { createElement: h } = (reactModule.default || reactModule) as { createElement: CreateElement }

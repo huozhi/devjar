@@ -1,4 +1,5 @@
 import { readFile, writeFile } from 'node:fs/promises'
+import { fetchDependency } from '../dependency-cache.ts'
 import { register } from 'node:module'
 import type { RunnerInput } from '../node-runner'
 
@@ -10,10 +11,10 @@ type Compiler = {
 }
 
 const input: TailwindInput & RunnerInput = JSON.parse(await readFile(process.argv[2], 'utf8'))
-register(input.loader, { data: { imports: {} } })
+register(input.loader, { data: { cache: input.cache, imports: {} } })
 
 async function loadStylesheet(url: string): Promise<Stylesheet> {
-  const response = await fetch(url)
+  const response = await fetchDependency(url, input.cache)
   if (!response.ok) throw new Error(`Unable to load ${url}: ${response.status} ${response.statusText}`)
   return { path: response.url || url, base: new URL('.', response.url || url).href, content: await response.text() }
 }

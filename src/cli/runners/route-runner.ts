@@ -13,7 +13,7 @@ export type RouteCall = {
 export type RouteInput = { imports: Record<string, string>; calls: RouteCall[] }
 
 const input: RouteInput & RunnerInput = JSON.parse(await readFile(process.argv[2], 'utf8'))
-register(input.loader, { data: { imports: input.imports } })
+register(input.loader, { data: { cache: input.cache, imports: input.imports } })
 
 const results: unknown[] = []
 for (const call of input.calls) {

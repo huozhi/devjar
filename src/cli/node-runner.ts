@@ -1,13 +1,19 @@
+import { AsyncLocalStorage } from 'node:async_hooks'
+import type { DependencyCache } from './dependency-cache'
 import { execFile } from 'node:child_process'
 import { readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
 
+// Route evaluation, prerendering and Tailwind run in separate processes.
+export const buildCache = new AsyncLocalStorage<DependencyCache>()
+
 export type RunnerName = 'prerender-runner' | 'route-runner' | 'tailwind-runner'
 
 /** Every runner receives these, plus its own input. */
 export type RunnerInput = {
+  cache: DependencyCache | undefined
   loader: string
   outputPath: string
 }
@@ -36,7 +42,7 @@ export type RunNodeOptions = {
 export async function runNode<Output>(name: RunnerName, input: object, options: RunNodeOptions): Promise<Output> {
   const inputPath = join(options.directory, `${name}-input.json`)
   const outputPath = join(options.directory, `${name}-output.json`)
-  const shared: RunnerInput = { loader: runnerUrl('http-loader').href, outputPath }
+  const shared: RunnerInput = { cache: buildCache.getStore(), loader: runnerUrl('http-loader').href, outputPath }
   await writeFile(inputPath, JSON.stringify({ ...input, ...shared }))
   const running = promisify(execFile)(nodeExecutable(), ['--no-warnings', fileURLToPath(runnerUrl(name)), inputPath], {
     maxBuffer: 10 * 1024 * 1024,
