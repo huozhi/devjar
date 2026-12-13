@@ -322,6 +322,38 @@ Use valid JSON: double quotes, no comments or trailing commas.
 </details>
 
 <details>
+<summary>Use Google Fonts in React pages and embedded previews</summary>
+
+Use `+` for spaces in a family name. A default import provides `className`,
+`style`, and the CSS variable name in `variable`. A side-effect import alone
+also registers the global variable.
+
+```tsx
+import inter from 'devjar/font/google/Inter?weight=400..700&subset=latin'
+import 'devjar/font/google/Playfair+Display'
+
+export default function Page() {
+  return (
+    <main className={inter.className}>
+      <h1 style={{ fontFamily: 'var(--font-playfair-display)' }}>Welcome</h1>
+      <p>Body text in Inter.</p>
+    </main>
+  )
+}
+```
+
+Use `style={inter.style}` for inline styles or `var(--font-inter)` in CSS.
+The default weight is 400. Choose a single weight or a supported variable range.
+
+Development and embedded previews load Google Fonts directly. The CLI build
+needs network access to download WOFF2 files and serves them locally after
+export. By default it keeps all subsets and their Unicode ranges. Use
+`subset=latin` to limit the export to that subset. Devjar preloads the font on
+importing routes when the selected subset has a single file.
+
+</details>
+
+<details>
 <summary>Style the page shell</summary>
 
 React pages render into `<div id="__jar">` inside `<body>`. Devjar's only

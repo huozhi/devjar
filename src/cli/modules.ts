@@ -1,3 +1,4 @@
+import { fontModuleUrl, googleFontPrefix } from '../shared/google-font'
 import { textModuleSuffix, isTextImport, createTextModule } from '../shared/text'
 import { createJsonModule } from '../shared/json'
 import { createHash } from 'node:crypto'
@@ -203,6 +204,7 @@ export async function usesDevjarRuntime(root: string, projectPaths: Set<string>)
 
 export async function collectPackageImports(root: string, projectPaths: Set<string>) {
   const specifiers = new Set<string>()
+  const fonts = new Map<string, Set<string>>()
   for (const projectPath of projectPaths) {
     if (!sourceExtensions.includes(extname(projectPath))) continue
     const source = await readFile(resolve(root, projectPath), 'utf8')
@@ -217,13 +219,19 @@ export async function collectPackageImports(root: string, projectPaths: Set<stri
     await init()
     const [imports] = parse(output.code)
     for (const imported of imports) {
+      if (imported.n?.startsWith(googleFontPrefix)) {
+        const files = fonts.get(imported.n) ?? new Set<string>()
+        files.add(projectPath)
+        fonts.set(imported.n, files)
+        continue
+      }
       if (imported.n
         && imported.n !== 'devjar'
         && !imported.n.startsWith('./')
         && !imported.n.startsWith('../')) specifiers.add(imported.n)
     }
   }
-  return specifiers
+  return { specifiers, fonts }
 }
 
 export async function collectProjectFiles(root: string, entry: string) {
@@ -299,7 +307,7 @@ export default sheet
 // Production CSS ships as hashed files. A page links the stylesheets its route
 // needs; a module for any other stylesheet links it and waits for it to load,
 // so each file is downloaded and parsed once and cached across pages.
-function linkedCssModule(href: string, projectPath: string) {
+export function linkedCssModule(href: string, projectPath: string, exportCode: string) {
   return `const path = ${JSON.stringify(projectPath)}
 let link = [...document.querySelectorAll('link[data-devjar-css]')].find(link => link.getAttribute('data-devjar-css') === path)
 if (!link) {
@@ -314,7 +322,7 @@ if (!link) {
   document.head.append(link)
   await loaded
 }
-export default link.sheet
+${exportCode}
 `
 }
 
@@ -410,7 +418,7 @@ export async function compileProjectModule(
         options.platform === 'server'
           ? serverCssModule(source)
           : options.stylesheets === 'linked'
-            ? linkedCssModule(options.assetUrl(projectPath, Buffer.from(source)), projectPath)
+            ? linkedCssModule(options.assetUrl(projectPath, Buffer.from(source)), projectPath, 'export default link.sheet')
             : browserCssModule(source, projectPath),
       ),
       dependencies: [...assets.values()].map(asset => asset.projectPath),
@@ -440,6 +448,8 @@ export async function compileProjectModule(
     }
     if (imported.n === 'devjar') {
       value = options.runtimeModuleUrl
+    } else if (imported.n.startsWith(googleFontPrefix) && (options.development || options.platform === 'server')) {
+      value = fontModuleUrl(imported.n, options.platform === 'browser')
     } else if (imported.n.startsWith('./') || imported.n.startsWith('../')) {
       const importedPath = await resolveProjectSource(
         options.root,

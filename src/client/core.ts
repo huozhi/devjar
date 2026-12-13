@@ -1,3 +1,4 @@
+import { fontModuleUrl, googleFontPrefix } from '../shared/google-font'
 import { textModuleSuffix, isTextImport, createTextModule } from '../shared/text'
 import { createJsonModule } from '../shared/json'
 import { createModule } from './module'
@@ -116,7 +117,7 @@ function replaceImports(
     } else {
       const specifier = localModuleKey
         ? createLocalImportPlaceholder(localModuleKey)
-        : resolveModule(n)
+        : n.startsWith(googleFontPrefix) ? fontModuleUrl(n, true) : resolveModule(n)
       code += source.substring(ss, s)
       code += d >= 0 ? JSON.stringify(specifier) : specifier
       code += source.substring(e, se)

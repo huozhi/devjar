@@ -1,3 +1,4 @@
+import { buildGoogleFonts } from './google-font'
 import { createReadStream } from 'node:fs'
 import { cp, mkdir, readdir, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
@@ -991,7 +992,8 @@ async function buildWithPackages(options: BuildOptions, localPackages: LocalPack
     ...dependencies,
     ...devjarDependencies,
   }, cdn, false)
-  const packageImports = await collectPackageImports(root, projectPaths)
+  const { specifiers: packageImports, fonts } = await collectPackageImports(root, projectPaths)
+  const googleFonts = await buildGoogleFonts(fonts, base)
   const htmlImports = reactRoutes.size ? ['react', 'react-dom', 'react/jsx-runtime', 'react-dom/client'] : []
   const tailwindBuildUrls = reactRoutes.size ? getTailwindBuildUrls(dependencies, cdn) : undefined
   const sourceUrls = new Set([
@@ -1011,7 +1013,9 @@ async function buildWithPackages(options: BuildOptions, localPackages: LocalPack
     resolveModule: resolveSourceModule,
   })
   const resolveBuiltModule = (specifier: string) => (
-    vendored.moduleUrl(resolveSourceModule(specifier), base)
+    googleFonts.modules.has(specifier)
+      ? builtModuleUrl(specifier, base)
+      : vendored.moduleUrl(resolveSourceModule(specifier), base)
   )
   const resolveBuiltRuntimeModule = (specifier: string) => (
     vendored.moduleUrl(resolveSourceRuntimeModule(specifier), base)
@@ -1073,7 +1077,17 @@ async function buildWithPackages(options: BuildOptions, localPackages: LocalPack
         metadataHead: metadataTags(metadataFiles, base, metadataBaseOrigin) }))
       continue
     }
-    await writeRouteHtml(outDir, route, renderedRoutes[route], {
+    const rendered: PrerenderedRoute = renderedRoutes[route]
+    const preloads = new Set<string>()
+    for (const [projectPath, font] of googleFonts.modules) {
+      if (![...font.files].some(file => routeFiles.get(route)!.has(file))) continue
+      rendered.stylesheets.push({ projectPath, href: font.href })
+      if (font.preload) preloads.add(font.preload)
+    }
+    for (const href of preloads) {
+      rendered.head += `<link rel="preload" as="font" type="font/woff2" crossorigin href="${escapeAttribute(href)}">`
+    }
+    await writeRouteHtml(outDir, route, rendered, {
       metadataFiles,
       metadataOrigin: metadataBaseOrigin,
       modulePreloads: [...routeFiles.get(route)!].map(path => builtModuleUrl(path, base)),
@@ -1107,6 +1121,12 @@ async function buildWithPackages(options: BuildOptions, localPackages: LocalPack
   const projectAssetsRoot = join(outDir, '_jar/assets')
   await mkdir(modulesRoot, { recursive: true })
   await mkdir(projectAssetsRoot, { recursive: true })
+  for (const [name, contents] of googleFonts.assets) {
+    await writeFile(join(projectAssetsRoot, name), contents)
+  }
+  for (const [specifier, font] of googleFonts.modules) {
+    await writeFile(join(modulesRoot, moduleAssetName(specifier)), minifyModule('font.js', font.code))
+  }
   for (const page of markdownPages.values()) {
     for (const [path, contents] of page.assets) {
       await writeFile(join(projectAssetsRoot, staticAssetName(path, contents)), contents)
