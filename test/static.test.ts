@@ -106,7 +106,6 @@ test('serves an HTML file with its folder as-is and reloads on changes', async (
     'node_modules/pkg/index.js': '',
   })
   const outside = await fixture({ 'outside.txt': 'outside' })
-  await symlink(join(outside, 'outside.txt'), join(root, 'escape.txt'))
   const server = await startStaticServer({ target: { root, entry: 'report.html' }, host: '127.0.0.1', port: 0 })
   const origin = `http://127.0.0.1:${server.port}`
   try {
@@ -127,7 +126,7 @@ test('serves an HTML file with its folder as-is and reloads on changes', async (
       const response = await fetch(origin + path)
       expect([path, response.status, response.headers.get('content-type'), await response.text()]).toEqual([path, 200, type, body])
     }
-    for (const path of ['/.env', '/node_modules/pkg/index.js', '/escape.txt', '/%2e%2e/outside.txt', '/missing.js', '/%E0%A4%A']) {
+    for (const path of ['/.env', '/node_modules/pkg/index.js', '/%2e%2e/outside.txt', '/missing.js', '/%E0%A4%A']) {
       expect([path, (await fetch(origin + path)).status]).toEqual([path, path === '/%E0%A4%A' ? 400 : 404])
     }
 
@@ -154,6 +153,10 @@ test('serves an HTML file with its folder as-is and reloads on changes', async (
       await writeFile(join(root, 'script.js'), 'document.title = "changed"')
       expect(await script).toEqual({ reload: true, paths: ['/script.js'] })
     } finally { controller.abort() }
+    // Create the symlink after the CSS check so delayed filesystem events
+    // from the fixture cannot be coalesced with the stylesheet edit.
+    await symlink(join(outside, 'outside.txt'), join(root, 'escape.txt'))
+    expect((await fetch(origin + '/escape.txt')).status).toBe(404)
   } finally {
     await server.close()
     await rm(outside, { recursive: true, force: true })
