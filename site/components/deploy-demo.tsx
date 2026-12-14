@@ -70,7 +70,6 @@ export function DeployDemo() {
                 )}
               </ul>
             </li>
-            <li><span className="tree-row"><span className="tree-toggle" hidden /><FileIcon />trails.json<span className="tree-kind">Data</span></span></li>
           </ul>
           <Commands items={[
             { text: 'npx devjar dev', note: 'Preview pages/' },

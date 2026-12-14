@@ -1,4 +1,4 @@
-import { Activity, useState } from 'react'
+import { Activity, useLayoutEffect, useRef, useState } from 'react'
 import { Codesandbox } from './codesandbox'
 import { demoFiles, demoContentPresets, demoContentJson } from '../lib/demo-files'
 import { drumFiles, shuffleDrumPattern } from '../lib/examples/drums'
@@ -22,11 +22,36 @@ const examples = [
 
 export function ExampleGallery() {
   const [active, setActive] = useState(examples[0])
+  const [direction, setDirection] = useState<'next' | 'previous' | undefined>(undefined)
+  const picker = useRef<HTMLDivElement>(null)
+  const [indicator, setIndicator] = useState<{ left: number, top: number, width: number } | undefined>(undefined)
+
+  useLayoutEffect(() => {
+    const group = picker.current
+    if (!group) return
+    const place = () => {
+      const button = group.querySelector<HTMLElement>('button[aria-pressed=true]')
+      if (button) setIndicator({ left: button.offsetLeft, top: button.offsetTop, width: button.offsetWidth })
+    }
+    place()
+    const observer = new ResizeObserver(place)
+    observer.observe(group)
+    return () => observer.disconnect()
+  }, [active])
+
+  const select = (example: typeof examples[number]) => {
+    if (example === active) return
+    setDirection(examples.indexOf(example) > examples.indexOf(active) ? 'next' : 'previous')
+    setActive(example)
+  }
+
   return (
-    <div className="example-gallery">
-      <div className="example-picker" role="group" aria-label="Playground examples">
+    <div className="example-gallery" data-direction={direction}>
+      <div ref={picker} className="example-picker" role="group" aria-label="Playground examples">
+        {indicator && <span className="example-picker-indicator" aria-hidden="true"
+          style={{ transform: `translate(${indicator.left}px, ${indicator.top}px)`, width: indicator.width }} />}
         {examples.map(example => (
-          <button key={example.id} aria-pressed={example === active} onClick={() => setActive(example)}>
+          <button key={example.id} aria-pressed={example === active} onClick={() => select(example)}>
             {example.label}
           </button>
         ))}

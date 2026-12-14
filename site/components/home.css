@@ -190,12 +190,27 @@
 .embed-snippet code { font-family: var(--font-ioskeley-mono); font-size: 12.5px; line-height: 1.5; }
 @media (max-width: 940px) { .embed-intro { grid-template-columns: minmax(0, 1fr); gap: 24px; } }
 .example-gallery { margin: 34px 0 24px; }
-.example-picker { display: inline-flex; gap: 2px; margin-bottom: 18px; padding: 3px; border-radius: 9px; background: #0000000d; }
+.example-picker { position: relative; display: inline-flex; gap: 2px; margin-bottom: 18px; padding: 3px; border-radius: 9px; background: #0000000d; }
 .example-picker button {
-  height: 28px; padding: 0 14px; border: 0; border-radius: 7px;
+  position: relative; height: 28px; padding: 0 14px; border: 0; border-radius: 7px;
   color: #3a3a3c; background: transparent; font: 500 13px system-ui, sans-serif; cursor: pointer;
+  transition: color .2s;
 }
-.example-picker button[aria-pressed=true] { color: #1d1d1f; background: #fff; box-shadow: 0 0 0 .5px #0000001f, 0 1px 3px #00000014; }
+.example-picker button[aria-pressed=true] { color: #1d1d1f; }
+.example-picker:not(:has(.example-picker-indicator)) button[aria-pressed=true] { background: #fff; box-shadow: 0 0 0 .5px #0000001f, 0 1px 3px #00000014; }
+.example-picker-indicator {
+  position: absolute; top: 0; left: 0; height: 28px; border-radius: 7px;
+  background: #fff; box-shadow: 0 0 0 .5px #0000001f, 0 1px 3px #00000014;
+  transition: transform .3s cubic-bezier(.32, .72, 0, 1), width .3s cubic-bezier(.32, .72, 0, 1);
+}
+.example-gallery[data-direction=next] .scroll-demo { animation: example-slide-next .4s cubic-bezier(.32, .72, 0, 1); }
+.example-gallery[data-direction=previous] .scroll-demo { animation: example-slide-previous .4s cubic-bezier(.32, .72, 0, 1); }
+@keyframes example-slide-next { from { opacity: 0; transform: translateX(24px); } }
+@keyframes example-slide-previous { from { opacity: 0; transform: translateX(-24px); } }
+@media (prefers-reduced-motion: reduce) {
+  .example-picker-indicator { transition: none; }
+  .example-gallery[data-direction] .scroll-demo { animation: none; }
+}
 .embed-demo [data-codesandbox="react"][data-focused] { border: 0; border-radius: 11px; background: #fff; box-shadow: var(--window-shadow); }
 @media (max-width: 760px) {
   .example-picker { flex-wrap: wrap; }

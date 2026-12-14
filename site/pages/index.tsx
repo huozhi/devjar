@@ -7,7 +7,7 @@ import { Analytics } from "@vercel/analytics/react"
 import { Code } from '@sugar-high/react'
 import '../styles.css'
 
-const title = 'Devjar — Preview your code'
+const title = 'Devjar — Code Preview'
 const description = 'Preview React or Markdown without installing dependencies. Export a single HTML file, build a static site, or embed live previews.'
 
 const snippet = `import { DevJar } from 'devjar'

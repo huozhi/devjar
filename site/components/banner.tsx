@@ -76,7 +76,7 @@ export function Banner() {
   return (
     <section className="workflow home-hero">
       <div>
-        <h1>Preview your code</h1>
+        <h1>Code Preview</h1>
         <p>Open a React or Markdown file in the browser with no install. Build it into a single HTML file you can share.</p>
         <Commands items={[
           { text: `npx devjar ${file}`, note: 'Preview' },
