@@ -18,7 +18,12 @@ type RegisteredModule = {
 
 type HotUpdaterOptions = {
   refreshRuntime: unknown
+  /** Updates wait for the first load, whether or not it works. */
+  initialLoad: Promise<unknown>
+  /** Whether the page for the current URL could not load. */
+  loadFailed: () => boolean
   reloadRoutes: (revision: number) => Promise<void>
+  beforeRefresh: () => void
   onRefresh: (detail: {
     duration: number
     totalDuration: number
@@ -27,7 +32,7 @@ type HotUpdaterOptions = {
 }
 
 declare global {
-  var __jarRefreshRuntime: RefreshRuntime
+  var __jarRefreshRuntime: RefreshRuntime | undefined
   var __jarRegisterModule: (
     path: string,
     url: string,
@@ -58,7 +63,7 @@ export function createHotUpdater(options: HotUpdaterOptions) {
     previous: RegisteredModule
     next: RegisteredModule
   }>()
-  let queue = Promise.resolve()
+  let queue = options.initialLoad.then(() => {}, () => {})
 
   globalThis.__jarRegisterModule = (path, url, exports) => {
     for (const [name, value] of Object.entries(exports)) {
@@ -91,7 +96,7 @@ export function createHotUpdater(options: HotUpdaterOptions) {
 
   async function apply(change: HmrChange) {
     const start = performance.now()
-    if (change.reload) {
+    if (change.reload || options.loadFailed()) {
       reloadPreservingScroll()
       return
     }
@@ -112,6 +117,8 @@ export function createHotUpdater(options: HotUpdaterOptions) {
 
     const x = scrollX
     const y = scrollY
+    // Clear the last error first, so one thrown by this refresh stays visible.
+    options.beforeRefresh()
     refreshRuntime.performReactRefresh()
     requestAnimationFrame(() => requestAnimationFrame(() => scrollTo(x, y)))
     options.onRefresh({
