@@ -352,6 +352,35 @@ export default function Lesson({ params }) {
   assert(diagnostic?.includes('Diagnostic render failure'), diagnostic || '')
   assert(diagnostic?.includes('BrokenPage'), diagnostic || '')
   assert(diagnosticErrors.some(message => message.includes('Diagnostic render failure') && message.includes('BrokenPage')))
+
+  // A page that fails to load recovers once it's fixed.
+  await writeFile(join(projectRoot, 'pages/broken.tsx'), 'export default () => <div>')
+  await diagnosticPage.waitForFunction(() => document.querySelector('#__jarError')?.textContent?.includes('dynamically imported module')
+    || document.querySelector('#__jarError')?.textContent?.includes('Importing a module script failed'))
+  await diagnosticPage.reload()
+  await overlay.waitFor({ state: 'visible' })
+  const pageSource = (label: string, extra: string) => `import { useState } from 'react'
+export default function Page() {
+  const [count, setCount] = useState(0)
+  ${extra}
+  return <button onClick={() => setCount(count + 1)}>${label} {count}</button>
+}`
+  await writeFile(join(projectRoot, 'pages/broken.tsx'), pageSource('First', ''))
+  await diagnosticPage.getByRole('button', { name: 'First 0' }).click()
+  await diagnosticPage.getByRole('button', { name: 'First 1' }).waitFor()
+  await overlay.waitFor({ state: 'hidden' })
+
+  // Page edits use Fast Refresh, keep state, and still report render errors.
+  await diagnosticPage.evaluate(() => { (window as any).__pageMarker = true })
+  await writeFile(join(projectRoot, 'pages/broken.tsx'), pageSource('Second', ''))
+  await diagnosticPage.getByRole('button', { name: 'Second 1' }).waitFor()
+  await writeFile(join(projectRoot, 'pages/broken.tsx'), pageSource('Third', `if (count >= 0) throw new Error('Refresh failure')`))
+  await overlay.waitFor({ state: 'visible' })
+  assert((await overlay.textContent())?.includes('Refresh failure'))
+  await writeFile(join(projectRoot, 'pages/broken.tsx'), pageSource('Fourth', ''))
+  await diagnosticPage.getByRole('button', { name: 'Fourth 0' }).waitFor()
+  await overlay.waitFor({ state: 'hidden' })
+  assert.equal(await diagnosticPage.evaluate(() => (window as any).__pageMarker), true)
   await diagnosticPage.close()
   await stopServer(server)
   await rm(join(projectRoot, 'pages/broken.tsx'))

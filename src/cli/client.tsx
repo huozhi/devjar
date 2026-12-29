@@ -70,6 +70,8 @@ class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState> {
 
 let loadRevision = 0
 let renderRevision = 0
+// Until a page loads, an update can only recover by loading the page again.
+let loadFailed = true
 let routeManifest: RouteManifest
 const routeModules = new Map<string, Promise<RouteModule>>()
 
@@ -218,6 +220,7 @@ async function load(route: string) {
     if (!entry) {
       if (!reactRoot) reactRoot = createRoot(appRoot)
       reactRoot.render(React.createElement('h1', null, '404 — Not found'))
+      loadFailed = false
       hideError()
       return
     }
@@ -227,6 +230,7 @@ async function load(route: string) {
       throw new Error(`Devjar page ${entry.page} must have a default React component export`)
     }
 
+    loadFailed = false
     renderRevision++
     const page = React.createElement(
       ErrorBoundary,
@@ -253,7 +257,10 @@ async function load(route: string) {
     }
     dispatchEvent(new CustomEvent('devjar:render'))
   } catch (error) {
-    if (revision === loadRevision) showError(error)
+    if (revision === loadRevision) {
+      loadFailed = true
+      showError(error)
+    }
     throw error
   }
 }
@@ -301,26 +308,33 @@ function preloadNavigation(event: Event) {
   if (route && isKnownRoute(route.route)) preloadRoute(route.route)
 }
 
-async function start() {
+function createUpdater(initialLoad: Promise<void>) {
+  return createHotUpdater({
+    refreshRuntime: globalThis.__jarRefreshRuntime,
+    initialLoad,
+    loadFailed: () => loadFailed,
+    reloadRoutes: async revision => {
+      const route = routeFromPathname(location.pathname)
+      // Leave out the module URL. It changes with every edit, which Fast Refresh applies.
+      const current = () => {
+        const entry = getRouteEntry(route)
+        return JSON.stringify([redirectTarget(route), entry?.page, entry?.params])
+      }
+      const before = current()
+      routeManifest = await getRouteManifest(revision)
+      // Generated routes can change params, disappear, or become redirects.
+      if (current() !== before) await load(route)
+    },
+    beforeRefresh: hideError,
+    onRefresh: detail => {
+      syncDefaultTitle()
+      dispatchEvent(new CustomEvent('devjar:render', { detail }))
+    },
+  })
+}
+
+async function startPage() {
   routeManifest = await getRouteManifest(0)
-  const hotUpdater = routeManifest.liveReload
-    ? createHotUpdater({
-        refreshRuntime: globalThis.__jarRefreshRuntime,
-        reloadRoutes: async revision => {
-          const route = routeFromPathname(location.pathname)
-          const current = () => JSON.stringify([redirectTarget(route), getRouteEntry(route)])
-          const before = current()
-          routeManifest = await getRouteManifest(revision)
-          // Generated routes can change params, disappear, or become redirects.
-          if (current() !== before) await load(route)
-        },
-        onRefresh: detail => {
-          syncDefaultTitle()
-          hideError()
-          dispatchEvent(new CustomEvent('devjar:render', { detail }))
-        },
-      })
-    : undefined
   document.addEventListener('click', navigate)
   document.addEventListener('pointerover', preloadNavigation)
   document.addEventListener('focusin', preloadNavigation)
@@ -333,13 +347,21 @@ async function start() {
     sessionStorage.removeItem(`devjar:reloaded:${location.href}`)
   } catch {}
   restoreScroll()
-  if (hotUpdater) {
-    const events = new EventSource(withBase('/_jar/events'))
-    events.addEventListener('change', event => {
-      const change = JSON.parse((event as MessageEvent).data) as HmrChange
-      hotUpdater.enqueue(change, showError)
-    })
-  }
+}
+
+async function start() {
+  // Only development pages load React Refresh.
+  if (!globalThis.__jarRefreshRuntime) return startPage()
+  let started: (page: Promise<void>) => void
+  const hotUpdater = createUpdater(new Promise(resolve => { started = resolve }))
+  // Listen before loading, so a page that starts broken recovers when it's fixed.
+  const events = new EventSource(withBase('/_jar/events'))
+  events.addEventListener('change', event => {
+    hotUpdater.enqueue(JSON.parse((event as MessageEvent).data) as HmrChange, showError)
+  })
+  const page = startPage()
+  started!(page)
+  await page
 }
 
 void start().catch(error => {
